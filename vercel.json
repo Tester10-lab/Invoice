@@ -1,7 +1,5 @@
 {
-  "cleanUrls": true,
   "rewrites": [
-    { "source": "/b", "destination": "/book.html" },
-    { "source": "/book", "destination": "/book.html" }
+    { "source": "/b", "destination": "/book.html" }
   ]
 }
