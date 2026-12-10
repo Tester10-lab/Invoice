@@ -191,3 +191,58 @@ grant execute on function public.booking_status(uuid) to anon, authenticated;
 drop policy if exists "public_packages_read" on public.tour_packages;
 create policy "public_packages_read" on public.tour_packages
   for select to anon using (true);
+
+-- ============================================================
+-- Booking payments + date grouping (re-runnable)
+-- amount = agreed trip total, paid = received so far.
+-- Remaining is NOT stored: the app shows amount - paid, so the two
+-- numbers can never disagree with each other.
+-- ============================================================
+alter table public.bookings add column if not exists amount numeric not null default 0;
+alter table public.bookings add column if not exists paid   numeric not null default 0;
+alter table public.bookings
+  drop constraint if exists bookings_amounts_sane;
+alter table public.bookings
+  add constraint bookings_amounts_sane
+  check (amount >= 0 and paid >= 0 and paid <= amount);
+
+create index if not exists bookings_travel_date_idx on public.bookings (travel_date);
+
+-- Staff record payments; only admin confirms a fixed departure.
+-- Both go through these functions, so the table itself stays admin-only
+-- for writes and a guest can never touch either.
+create or replace function public.booking_set_payment(p_id uuid, p_amount numeric, p_paid numeric)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'Sign in first.'; end if;
+  if p_amount is null or p_paid is null or p_amount < 0 or p_paid < 0 then
+    raise exception 'Amounts cannot be negative.';
+  end if;
+  if p_paid > p_amount then raise exception 'Paid cannot be more than the total.'; end if;
+  update public.bookings set amount = p_amount, paid = p_paid where id = p_id;
+  if not found then raise exception 'Booking not found.'; end if;
+end $$;
+
+create or replace function public.booking_set_status(p_id uuid, p_status text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Admin only: confirm departures.'; end if;
+  if p_status not in ('enquiry', 'fixed') then raise exception 'Unknown status.'; end if;
+  update public.bookings set status = p_status where id = p_id;
+  if not found then raise exception 'Booking not found.'; end if;
+end $$;
+
+-- Postgres grants EXECUTE to PUBLIC by default, which would hand these to
+-- anonymous visitors. Take that back, then grant only to signed-in users.
+revoke execute on function public.booking_set_payment(uuid, numeric, numeric) from public;
+revoke execute on function public.booking_set_status(uuid, text)              from public;
+grant  execute on function public.booking_set_payment(uuid, numeric, numeric) to authenticated;
+grant  execute on function public.booking_set_status(uuid, text)              to authenticated;
+
+-- the guest's own status link stays read-only and shows no money
+create or replace function public.booking_status(p_id uuid)
+returns table (name text, package text, travel_date date, pickup text, status text)
+language sql stable security definer set search_path = public as $$
+  select b.name, b.package, b.travel_date, b.pickup, b.status
+  from public.bookings b where b.id = p_id
+$$;

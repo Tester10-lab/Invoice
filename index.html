@@ -503,8 +503,23 @@ button{font-family:inherit}
   font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;
   color:var(--muted);border-bottom:2px solid var(--teal-100);position:sticky;top:0;background:#fff;
 }
-.bk-row{grid-template-columns:1.2fr 92px 1.4fr 150px 260px}
-.bk-row .badge{white-space:nowrap}
+.bk-row{grid-template-columns:1.1fr 1.25fr 92px 92px 100px 136px 198px}
+.bk-row .badge{white-space:nowrap;margin-right:4px}
+.bk-money input{
+  width:100%;padding:5px 6px;border:1px solid var(--line);border-radius:6px;
+  font:inherit;font-size:12px;text-align:right;color:var(--ink);background:#fff;
+}
+.bk-money input:focus{outline:none;border-color:var(--teal);box-shadow:0 0 0 2px rgba(14,86,99,.14)}
+.bk-group{
+  display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;
+  padding:14px 8px 6px;border-bottom:2px solid var(--teal-100);
+  font-size:11.5px;color:var(--muted);
+}
+.bk-group b{color:var(--teal-900);font-size:13px}
+@media (max-width:760px){
+  .bk-row{grid-template-columns:1fr 1fr}
+  .bk-money input{text-align:left}
+}
 .hist-row .num{font-weight:700;color:var(--teal-900)}
 .hist-row .cust b{display:block}
 .hist-row .cust small{color:var(--muted)}
@@ -1016,7 +1031,7 @@ button{font-family:inherit}
     </div>
     <div class="modal-body">
       <div class="hist-row bk-row head" aria-hidden="true">
-        <span>Guest</span><span>Travel date</span><span>Package / Pick-up</span><span>Status</span><span style="text-align:right">Actions</span>
+        <span>Guest</span><span>Package / Pick-up</span><span style="text-align:right">Total</span><span style="text-align:right">Paid</span><span style="text-align:right">Remaining</span><span>Status</span><span style="text-align:right">Actions</span>
       </div>
       <div id="bookingsList"></div>
     </div>
@@ -1952,22 +1967,84 @@ async function openBookings() {
 }
 function closeBookings() { $('bookingsModal').classList.remove('open'); }
 
+function bookingMoney(b) {
+  const total = round2(parseNum(b.amount)), paid = round2(parseNum(b.paid));
+  const due = round2(total - paid);
+  return { total, paid, due,
+    cls:   total > 0 && due <= 0 ? 'st-paid' : paid > 0 ? 'st-partial' : 'st-unpaid',
+    label: total > 0 && due <= 0 ? 'Paid'   : paid > 0 ? 'Part paid'  : 'Unpaid' };
+}
+
+function bookingRow(b, admin) {
+  const m = bookingMoney(b), fixed = b.status === 'fixed';
+  const money = (f, v) => '<span class="bk-money"><input type="number" min="0" step="0.01" ' +
+    'data-f="' + f + '" value="' + v + '" aria-label="' + f + ' for ' + esc(b.name) + '"></span>';
+  return '<div class="hist-row bk-row" data-id="' + esc(b.id) + '">' +
+    '<span class="cust"><b>' + esc(b.name) + '</b><small>' + esc(b.contact) + '</small></span>' +
+    '<span class="cust"><b>' + esc(b.package) + '</b><small>Pick-up: ' + esc(b.pickup) + '</small></span>' +
+    money('amount', m.total) + money('paid', m.paid) +
+    '<span class="amt">' + formatMoney(m.due) + '</span>' +
+    '<span><span class="badge ' + m.cls + '">' + m.label + '</span>' +
+      '<span class="badge ' + (fixed ? 'st-paid' : 'st-draft') + '">' + (fixed ? 'Fixed' : 'Enquiry') + '</span></span>' +
+    '<span class="hist-actions">' +
+      '<button type="button" class="mini-btn" data-act="link">Guest link</button>' +
+      '<button type="button" class="mini-btn" data-act="invoice">Invoice</button>' +
+      (admin ? '<button type="button" class="mini-btn' + (fixed ? '' : ' add') + '" data-act="toggle">' +
+        (fixed ? 'Undo fixed' : 'Mark fixed') + '</button>' : '') +
+    '</span></div>';
+}
+
+/* one block per travel date, soonest first, with that date's money totalled */
 function renderBookings() {
   const admin = isAdmin();
-  $('bookingsList').innerHTML = bookings.length ? bookings.map(b => {
-    const fixed = b.status === 'fixed';
-    return '<div class="hist-row bk-row" data-id="' + esc(b.id) + '">' +
-      '<span class="cust"><b>' + esc(b.name) + '</b><small>' + esc(b.contact) + '</small></span>' +
-      '<span>' + fmtDate(b.travel_date) + '</span>' +
-      '<span class="cust"><b>' + esc(b.package) + '</b><small>Pick-up: ' + esc(b.pickup) + '</small></span>' +
-      '<span><span class="badge ' + (fixed ? 'st-paid' : 'st-partial') + '">' + (fixed ? 'Fixed departure' : 'Enquiry') + '</span></span>' +
-      '<span class="hist-actions">' +
-        '<button type="button" class="mini-btn" data-act="link">Copy guest link</button>' +
-        '<button type="button" class="mini-btn" data-act="invoice">Invoice</button>' +
-        (admin ? '<button type="button" class="mini-btn' + (fixed ? '' : ' add') + '" data-act="toggle">' +
-          (fixed ? 'Undo fixed' : 'Mark fixed') + '</button>' : '') +
-      '</span></div>';
-  }).join('') : '<div class="hist-empty">No bookings yet — click “Copy guest form link” and send it to your guests.</div>';
+  if (!bookings.length) {
+    $('bookingsList').innerHTML =
+      '<div class="hist-empty">No bookings yet \u2014 click \u201cCopy guest form link\u201d and send it to your guests.</div>';
+    return;
+  }
+  const byDate = new Map();
+  bookings.forEach(b => {
+    const k = b.travel_date || '';
+    if (!byDate.has(k)) byDate.set(k, []);
+    byDate.get(k).push(b);
+  });
+  $('bookingsList').innerHTML = [...byDate.keys()].sort().map(date => {
+    const rows = byDate.get(date);
+    const sum = rows.reduce((a, b) => {
+      const m = bookingMoney(b);
+      return { total: a.total + m.total, paid: a.paid + m.paid, due: a.due + m.due };
+    }, { total: 0, paid: 0, due: 0 });
+    const fixedN = rows.filter(b => b.status === 'fixed').length;
+    return '<div class="bk-group">' +
+      '<span><b>' + fmtDate(date) + '</b> &nbsp;' + rows.length +
+        (rows.length === 1 ? ' booking' : ' bookings') + ', ' + fixedN + ' fixed</span>' +
+      '<span>Total ' + formatMoney(sum.total) + ' &nbsp;\u00b7&nbsp; Paid ' + formatMoney(sum.paid) +
+        ' &nbsp;\u00b7&nbsp; Remaining <b>' + formatMoney(sum.due) + '</b></span>' +
+    '</div>' + rows.map(b => bookingRow(b, admin)).join('');
+  }).join('');
+}
+
+/* staff/admin type the agreed total and what has been received;
+   Remaining is always total - paid, so it can't drift out of step. */
+async function saveBookingMoney(rowEl) {
+  const id = rowEl.dataset.id;
+  const b = bookings.find(x => x.id === id);
+  if (!b) return;
+  const get = f => rowEl.querySelector('[data-f="' + f + '"]');
+  const amount = round2(parseNum(get('amount').value));
+  const paid = round2(parseNum(get('paid').value));
+  if (amount < 0 || paid < 0) { toast('Amounts cannot be negative.', 'warn'); renderBookings(); return; }
+  if (paid > amount) { toast('Paid cannot be more than the total.', 'warn'); renderBookings(); return; }
+  if (amount === round2(parseNum(b.amount)) && paid === round2(parseNum(b.paid))) return;
+  const { error } = await CLOUD.client.rpc('booking_set_payment',
+    { p_id: id, p_amount: amount, p_paid: paid });
+  if (error) { toast('Could not save payment: ' + error.message, 'warn'); renderBookings(); return; }
+  b.amount = amount; b.paid = paid;
+  renderBookings();
+  const due = round2(amount - paid);
+  toast(due <= 0 && amount > 0
+    ? b.name + ' is fully paid.'
+    : b.name + ' \u2014 ' + formatMoney(due) + ' remaining.');
 }
 
 async function handleBookingAction(id, act) {
@@ -1990,8 +2067,8 @@ async function handleBookingAction(id, act) {
     if (!isAdmin()) { toast('Admin only: Confirm departures.', 'warn'); return; }
     const status = b.status === 'fixed' ? 'enquiry' : 'fixed';
     if (status === 'fixed' && !confirm('Payment received? Mark ' + b.name + '’s trip as a fixed departure?')) return;
-    const { error } = await CLOUD.client.from('bookings').update({ status }).eq('id', id);
-    if (error) { toast('Could not update booking.', 'warn'); return; }
+    const { error } = await CLOUD.client.rpc('booking_set_status', { p_id: id, p_status: status });
+    if (error) { toast('Could not update booking: ' + error.message, 'warn'); return; }
     b.status = status;
     renderBookings();
     toast(status === 'fixed' ? 'Fixed departure confirmed — the guest sees it on their link.' : 'Reverted to enquiry.');
@@ -2713,6 +2790,14 @@ function bindEvents() {
   $('bookingsClose').addEventListener('click', closeBookings);
   $('bookingsModal').addEventListener('click', e => { if (e.target === $('bookingsModal')) closeBookings(); });
   $('btnCopyFormLink').addEventListener('click', () => copyText(bookingLink(), 'Guest form link copied — send it to your guest.'));
+  $('bookingsList').addEventListener('change', e => {
+    const input = e.target.closest('.bk-money input');
+    const row = input && input.closest('.bk-row');
+    if (row) saveBookingMoney(row);
+  });
+  $('bookingsList').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.closest('.bk-money input')) { e.preventDefault(); e.target.blur(); }
+  });
   $('bookingsList').addEventListener('click', e => {
     const btn = e.target.closest('[data-act]');
     const row = btn && btn.closest('.hist-row');
