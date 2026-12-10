@@ -1221,12 +1221,13 @@ const DEFAULT_NOTES =
   'Thank you for choosing Lalitpur Holidays. Please carry a printed or digital copy of this invoice at check-in. ' +
   'Hotel check-in 2:00 PM, check-out 12:00 noon.';
 
+/* Payment and cancellation now live in Booking Policy / Cancellation Policy,
+   which print on every invoice. Repeating them here produced an invoice that
+   contradicted itself (50% vs 30% advance, 90% refund vs non-refundable). */
 const DEFAULT_TERMS =
-  '1. A 50% advance confirms the booking; full payment is due before departure.\n' +
-  '2. Cancellation: 15+ days before departure — 90% refund; 7–14 days — 50% refund; less than 7 days — no refund.\n' +
-  '3. Permit fees, monument entry and gratuities are included only where explicitly listed above.\n' +
-  '4. Prices are subject to change if government taxes, transport fares or permit fees change.\n' +
-  '5. Lalitpur Holidays is not liable for delays or disruptions caused by weather, strikes or natural events.';
+  '1. Permit fees, monument entry and gratuities are included only where explicitly listed above.\n' +
+  '2. Prices are subject to change if government taxes, transport fares or permit fees change.\n' +
+  '3. Lalitpur Holidays is not liable for delays or disruptions caused by weather, strikes or natural events.';
 
 const SAMPLE_ITEMS = [
   { desc: 'Pokhara 3N/4D Package — twin sharing (hotel + daily breakfast)', unit: 'person', qty: 2, price: 18500 },
