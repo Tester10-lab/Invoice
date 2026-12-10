@@ -35,6 +35,10 @@ dt{color:var(--muted)} dd{margin:0;font-weight:600;min-width:0;overflow-wrap:any
   border:1px solid var(--line);font-size:13px;color:var(--teal-900)}
 .price-note b{font-size:15px}
 .price-note small{display:block;color:var(--muted);font-size:11.5px;margin-top:2px}
+.phone-row{display:flex;gap:8px}
+.phone-row select{width:auto;flex:0 0 auto;padding-right:6px}
+.phone-row input{flex:1;min-width:0}
+.opt{font-weight:400;color:var(--muted)}
 @media (max-width:420px){body{padding:12px}.card{padding:28px 20px}}
 </style>
 </head>
@@ -49,8 +53,23 @@ dt{color:var(--muted)} dd{margin:0;font-weight:600;min-width:0;overflow-wrap:any
     <div class="msg" id="formMsg" role="alert" hidden></div>
     <div class="field"><label for="fName">Full name</label>
       <input id="fName" required maxlength="120" autocomplete="name"></div>
-    <div class="field"><label for="fContact">Contact (phone / WhatsApp / email)</label>
-      <input id="fContact" required minlength="3" maxlength="120" autocomplete="tel"></div>
+    <div class="field"><label for="fPhone">Phone / WhatsApp</label>
+      <div class="phone-row">
+        <select id="fCode" aria-label="Country code" autocomplete="tel-country-code">
+          <option value="+977" selected>+977 Nepal</option>
+          <option value="+91">+91 India</option>
+          <option value="+1">+1 USA / Canada</option>
+          <option value="+44">+44 UK</option>
+          <option value="+61">+61 Australia</option>
+          <option value="+86">+86 China</option>
+          <option value="+81">+81 Japan</option>
+          <option value="+49">+49 Germany</option>
+          <option value="+33">+33 France</option>
+        </select>
+        <input id="fPhone" type="tel" required maxlength="20" inputmode="tel" autocomplete="tel-national" placeholder="98XXXXXXXX">
+      </div></div>
+    <div class="field"><label for="fEmail">Email <span class="opt">(optional)</span></label>
+      <input id="fEmail" type="email" maxlength="254" autocomplete="email"></div>
     <div class="field"><label for="fPackage">Package</label>
       <select id="fPackage" required><option value="">Loading packages…</option></select></div>
     <p class="price-note" id="fPrice" hidden></p>
@@ -98,6 +117,23 @@ const fmtDate = iso => new Date(iso + 'T00:00:00').toLocaleDateString('en-GB', {
 function fail(msg) { $('pageMsg').textContent = msg; $('pageMsg').hidden = false; }
 function formError(msg) { $('formMsg').textContent = msg; $('formMsg').hidden = false; }
 const why = error => String((error && error.message) || 'unknown error').replace(/\.$/, '');   // real Supabase message
+
+/* Phone + chosen country code → one international number:
+   "+977" + "98000-00000" → "+9779800000000". "" unless 7–15 digits once
+   spaces and dashes are gone. A number pasted with + or 00 already has its
+   code, and one typed with the chosen code in front does not get it twice. */
+function intlPhone(code, typed) {
+  const t = typed.replace(/[\s-]/g, '');
+  const own = /^(\+|00)/.test(t);
+  const d = t.replace(/^(\+|00)/, '');
+  if (!/^\d{7,15}$/.test(d)) return '';
+  if (own) return '+' + d;
+  const c = code.slice(1), n = d.replace(/^0+/, '');   // drop a trunk 0 (UK 07…, Australia 04…)
+  // ponytail: "already has the code" = starts with it AND is long enough, so a
+  // local number that merely begins with the same digits (India 91…) still gets it
+  return '+' + (n.startsWith(c) && n.length - c.length >= 9 ? n : c + n);
+}
+const PHONE_MSG = 'Please enter your phone / WhatsApp number using digits only (at least 7).';
 
 const bookingId = new URLSearchParams(location.search).get('id');
 if (bookingId) showStatus(bookingId); else showForm();
@@ -160,21 +196,32 @@ async function showForm() {
     $('fDateLabel').htmlFor = pick ? 'fDateSel' : 'fDate';
   });
 
+  // phone: checked as it is typed, so the browser stops a bad number at submit
+  const phoneCheck = () => $('fPhone').setCustomValidity(
+    $('fPhone').value.trim() && !intlPhone($('fCode').value, $('fPhone').value) ? PHONE_MSG : '');
+  $('fPhone').addEventListener('input', phoneCheck);
+  $('fCode').addEventListener('change', phoneCheck);
+
   $('bookForm').addEventListener('submit', async e => {
     e.preventDefault();
     const p = pkgs[$('fPackage').value];
     const travel_date = ($('fDateSel').disabled ? $('fDate') : $('fDateSel')).value;
-    const row = {
+    const email = $('fEmail').value.trim();
+    const row = {                     // contact stays empty: phone and email have their own columns
       id: crypto.randomUUID(),
       name: $('fName').value.trim(),
-      contact: $('fContact').value.trim(),
+      phone: intlPhone($('fCode').value, $('fPhone').value),
+      email: email || null,
       package: p ? p.name : '',
       travel_date,
       pax: Number($('fPax').value),
       pickup: $('fPickup').value.trim(),
     };
-    const missing = !row.name || row.contact.length < 3 || !row.package || !ISO.test(travel_date) || !row.pickup;
+    const missing = !row.name || !$('fPhone').value.trim() || !row.package || !ISO.test(travel_date) || !row.pickup;
     if (missing) return formError('Please fill in every field.');
+    if (!row.phone) return formError(PHONE_MSG);
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+      return formError('Please check your email address, or leave it empty.');
     if (travel_date < today) return formError('Please choose a travel date from today onwards.');
     if (!Number.isInteger(row.pax) || row.pax < 1 || row.pax > 50)
       return formError('Number of travellers (PAX) must be between 1 and 50.');
