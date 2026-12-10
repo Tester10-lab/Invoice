@@ -8,6 +8,24 @@
 --   tour_packages     the package catalog shown on the Packages page
 --   invoice_deletions tombstones so deletes propagate to every device
 
+-- ------------------------------------------------------------
+-- Guard: refuse to run against the v1 tables (different app, uuid ids).
+-- Move them aside first — nothing is deleted:
+--   alter table public.invoices          rename to invoices_legacy_v1;
+--   alter table public.invoice_deletions rename to invoice_deletions_legacy_v1;
+-- ------------------------------------------------------------
+do $$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'invoices'
+      and column_name = 'id' and data_type = 'uuid'
+  ) then
+    raise exception
+      'Legacy invoices table found (id is uuid, this app uses text). Rename public.invoices and public.invoice_deletions to *_legacy_v1 first, then re-run this file.';
+  end if;
+end $$;
+
 create table if not exists public.company_settings (
   id         int primary key,
   data       jsonb not null,
