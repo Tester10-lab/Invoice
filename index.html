@@ -564,8 +564,12 @@ body[data-view="departures"] .inv-only{display:none !important}
 .bk-group b{color:var(--teal-900)}
 .bk-group .day{display:inline;font-size:15px;color:var(--teal-900);margin-right:10px}
 .bk-group .nw{white-space:nowrap}
+.bk-group .day-links{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+/* every row is its own grid: an `auto` last column would size to each row's
+   buttons and push the heading row's columns out of line, so it gets a width
+   that fits admin's three buttons */
 .bk-row{
-  grid-template-columns:minmax(0,1.2fr) minmax(0,1.5fr) 44px 104px 104px 112px 176px auto;
+  grid-template-columns:minmax(0,1.2fr) minmax(0,1.5fr) 44px 104px 104px 112px 176px minmax(240px,auto);
   grid-template-areas:"guest pkg pax amount paid due status act";
 }
 .bk-row .c-status{padding-left:10px}
