@@ -926,7 +926,11 @@ body[data-view="departures"] .inv-only{display:none !important}
             <span class="suffix" id="paidSuffix">Rs.</span>
           </div>
         </div>
-        <p class="hint">VAT and service charge apply to the subtotal after discount. Default VAT is 13% (Nepal).</p>
+        <div class="opt-row">
+          <label class="main" for="showPayInfo">Show payment information <input type="checkbox" id="showPayInfo" data-bind="opts.showPayInfo"></label>
+        </div>
+        <p class="hint">VAT and service charge apply to the subtotal after discount. Default VAT is 13% (Nepal).
+          Payment information (bank, wallets, QR from Company Settings) prints on this invoice only when ticked.</p>
       </div>
     </details>
 
@@ -1098,6 +1102,7 @@ body[data-view="departures"] .inv-only{display:none !important}
             <div class="thumb" id="qrThumbWrap"><img id="qrThumb" alt="QR preview"></div>
             <button type="button" class="thumb-remove" id="btnQrRemove" hidden>Remove QR</button>
           </div>
+          <p class="hint">Printed only on invoices where “Show payment information” is ticked (Discount, VAT &amp; Advance).</p>
         </div>
       </details>
     </div>
@@ -1261,6 +1266,7 @@ opts: {
 	      vatEnabled: false, vatRate: 13,
 	      serviceEnabled: false, serviceRate: 10,
 	      paid: 0,
+	      showPayInfo: false,   // per invoice: print the Payment Information block?
 	    },
     notes: DEFAULT_NOTES,
     terms: DEFAULT_TERMS,
@@ -1572,6 +1578,7 @@ function renderPreview() {
       '</div>' +
     '</div>' +
 
+    (state.opts.showPayInfo ?   // off unless ticked for this invoice
     '<div class="inv-pay">' +
       '<div class="pay-details"><h4>Payment Information</h4>' +
         (c.bankName ? '<div><b>Bank:</b> ' + esc(c.bankName) + '</div>' : '') +
@@ -1579,10 +1586,8 @@ function renderPreview() {
         (c.bankAccountNumber ? '<div><b>Account no.:</b> ' + esc(c.bankAccountNumber) + '</div>' : '') +
         (c.payNote ? '<div>' + esc(c.payNote) + '</div>' : '') +
       '</div>' +
-      '<div class="inv-qr">' + (c.qrData
-        ? '<img src="' + c.qrData + '" alt="Payment QR code">'
-        : 'eSewa · Khalti · FonePay<br>QR placeholder<br>(upload in form)') + '</div>' +
-    '</div>' +
+      (c.qrData ? '<div class="inv-qr"><img src="' + c.qrData + '" alt="Payment QR code"></div>' : '') +
+    '</div>' : '') +
 
     '<div class="inv-notes">' +
       '<div><h4>Notes</h4><p>' + (esc(state.notes) || '—') + '</p></div>' +
@@ -1651,6 +1656,7 @@ function fillForm() {
   $('serviceRate').value = o.serviceRate;
   $('serviceRate').disabled = !o.serviceEnabled;
   $('paidAmount').value = o.paid;
+  $('showPayInfo').checked = !!o.showPayInfo;
   $('payBank').value = c.bankName;
   $('payAccountName').value = c.bankAccountName;
   $('payAccountNumber').value = c.bankAccountNumber;
