@@ -1296,7 +1296,7 @@ function newInvoiceState(withSamples) {
     currency: 'NPR',
     company: clone(company),
     customer: { name: '', phone: '', email: '', address: '', nationality: '' },
-    trip: { package: '', start: '', end: '', adults: 0, children: 0, childPolicy: 'half', travelers: [], seatRotation: {} },
+    trip: { package: '', start: '', end: '', adults: 0, children: 0, childPolicy: 'half', travelers: [], seatRotation: {}, occupancy: 'sharing' },
     items: withSamples ? clone(SAMPLE_ITEMS) : [blankItem()],
 opts: {
 	      discountType: 'flat', discountValue: 0,
@@ -2002,6 +2002,8 @@ function renderPackages() {
     const hasCouple = parseNum(p.coupleExtra) > 0, hasSingle = parseNum(p.singleExtra) > 0;
     const couplePP = round2(parseNum(p.price) + parseNum(p.coupleExtra));
     const singlePP = round2(parseNum(p.price) + parseNum(p.singleExtra));
+    // the invoice's room (from the booking it was started from) is preselected
+    const opt = (v, label) => '<option value="' + v + '"' + (state.trip.occupancy === v ? ' selected' : '') + '>' + label + '</option>';
     return '<div class="pkg-card">' +
       '<span class="pkg-dur">' + esc(p.duration || '—') + '</span>' +
       '<h3>' + esc(p.name) + '</h3>' +
@@ -2016,9 +2018,9 @@ function renderPackages() {
       (dates ? '<div class="pkg-dates">' + dates + '</div>' : '') +
       (hasCouple || hasSingle
         ? '<select class="pkg-occ" data-occ="' + p.id + '" aria-label="Occupancy — ' + esc(p.name) + '">' +
-          '<option value="sharing">Twin sharing — ' + formatMoney(p.price) + ' pp</option>' +
-          (hasCouple ? '<option value="couple">Couple / private room — ' + formatMoney(couplePP) + ' pp</option>' : '') +
-          (hasSingle ? '<option value="single">Single room — ' + formatMoney(singlePP) + ' pp</option>' : '') +
+          opt('sharing', 'Twin sharing — ' + formatMoney(p.price) + ' pp') +
+          (hasCouple ? opt('couple', 'Couple / private room — ' + formatMoney(couplePP) + ' pp') : '') +
+          (hasSingle ? opt('single', 'Single room — ' + formatMoney(singlePP) + ' pp') : '') +
           '</select>'
         : '') +
       '<div class="pkg-actions">' +
@@ -2117,10 +2119,12 @@ const bookingLink = (params = {}) => {
   Object.entries(params).forEach(([k, v]) => { if (v) url.searchParams.set(k, v); });
   return url.href;
 };
-/* a booking's phone and email; old bookings had both in the one contact box */
+/* a booking's phone and email. Only old bookings with neither fall back to
+   the one contact box they had: an email if it has "@", else a phone. */
 function bookingContact(b) {
+  if (b.phone || b.email) return { phone: b.phone || '', email: b.email || '' };
   const c = String(b.contact || '').trim(), mail = c.includes('@');
-  return { phone: b.phone || (mail ? '' : c), email: b.email || (mail ? c : '') };
+  return { phone: mail ? '' : c, email: mail ? c : '' };
 }
 /* WhatsApp chat with a guest. wa.me wants the whole number as digits; new
    bookings store +<code><number>, older ones may lack the code: assume Nepal. */
@@ -2342,7 +2346,11 @@ async function handleBookingAction(id, act) {
     if (dirty && !confirm('Start a new invoice for this booking? Unsaved changes will be lost.')) return;
     state = newInvoiceState(false);
     state.customer.name = b.name;
-    state.customer[b.contact.includes('@') ? 'email' : 'phone'] = b.contact;
+    const { phone, email } = bookingContact(b);
+    state.customer.phone = phone;
+    state.customer.email = email;
+    // the room booked: the package cards preselect it, so its supplement is added
+    state.trip.occupancy = ROOM_NAMES[b.room_type] ? b.room_type : 'sharing';
     state.trip.package = b.package;
     state.trip.start = b.travel_date;
     // PAX → traveller count and one seat row per traveller (the seat list
@@ -2354,7 +2362,7 @@ async function handleBookingAction(id, act) {
     dirty = true;
     fillForm(); renderPreview();
     goView('invoice');
-    toast('Invoice started for ' + b.name + ' (' + pax + ' PAX) — add the package line and save.');
+    toast('Invoice started for ' + b.name + ' (' + pax + ' PAX, ' + ROOM_NAMES[state.trip.occupancy] + ') — add the package line and save.');
   } else if (act === 'toggle') {
     if (!isAdmin()) { toast('Admin only: Confirm departures.', 'warn'); return; }
     const status = b.status === 'fixed' ? 'enquiry' : 'fixed';
