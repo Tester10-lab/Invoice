@@ -513,6 +513,7 @@ button{font-family:inherit}
   font-size:11.5px;font-weight:600;padding:5px 9px;border-radius:6px;cursor:pointer;
 }
 .mini-btn:hover{background:var(--teal-50);border-color:var(--teal-100)}
+a.mini-btn{text-decoration:none}
 .mini-btn.danger{color:var(--danger)}
 .mini-btn.danger:hover{background:#fdf1f0;border-color:#e8b6b3}
 @media (max-width:760px){
@@ -1986,6 +1987,7 @@ function loadPackages() {
 }
 function savePackages(list) {
   try { localStorage.setItem(LS_PACKAGES, JSON.stringify(list)); } catch {}
+  renderBookings();   // Departures' date links come from the package dates
 }
 
 function renderPackages() {
@@ -2019,6 +2021,8 @@ function renderPackages() {
         : '') +
       '<div class="pkg-actions">' +
         '<button type="button" class="mini-btn add" data-pkg="' + p.id + '" data-act="add">+ Add to invoice</button>' +
+        '<button type="button" class="mini-btn" data-pkg="' + p.id + '" data-act="link">Copy booking link</button>' +
+        '<a class="mini-btn" href="' + esc(pkgWhatsApp(p)) + '" target="_blank" rel="noopener">Send on WhatsApp</a>' +
         (admin ? '<button type="button" class="mini-btn" data-pkg="' + p.id + '" data-act="edit">Edit</button>' +
                '<button type="button" class="mini-btn danger" data-pkg="' + p.id + '" data-act="del">Delete</button>' : '') +
       '</div></div>';
@@ -2101,10 +2105,18 @@ let renderingBookings = false;   // ignore focusout from inputs that are being r
 const BOOKING_CUR = 'NPR';       // bookings are in rupees, whatever currency the open invoice uses
 /* short public link: /b  (vercel.json rewrites it to book.html).
    Falls back to book.html when the app is opened from a file:// path. */
-const bookingLink = id => {
-  const short = location.protocol.startsWith('http');
-  return new URL((short ? '/b' : 'book.html') + (id ? '?id=' + id : ''), location.href).href;
+/* The guest form's address: /b online, book.html when the app is opened as a
+   file. params: { id } = that guest's status page, { p, d } = a trip link. */
+const bookingLink = (params = {}) => {
+  const url = new URL(location.protocol.startsWith('http') ? '/b' : 'book.html', location.href);
+  Object.entries(params).forEach(([k, v]) => { if (v) url.searchParams.set(k, v); });
+  return url.href;
 };
+/* WhatsApp share of a package: name, price per person and its booking link */
+const pkgWhatsApp = p => 'https://wa.me/?text=' + encodeURIComponent(
+  p.name + (p.duration ? ' — ' + p.duration : '') + '\n' +
+  (parseNum(p.price) > 0 ? formatMoney(p.price, BOOKING_CUR) + ' per person (sharing basis)\n' : '') +
+  'Book here: ' + bookingLink({ p: p.id }));
 
 function copyText(text, msg) {
   navigator.clipboard.writeText(text).then(() => toast(msg), () => prompt('Copy this link:', text));
@@ -2178,11 +2190,20 @@ function dayBlock(date, rows, admin) {
   const fixedN = rows.filter(b => b.status === 'fixed').length;
   const pair = (label, v) => '<span class="nw">' + label + ' ' + v + '</span>';
   const money = v => formatMoney(v, BOOKING_CUR);
+  // trip links for this date: one per booked package that lists it as a departure.
+  // None for past dates or unlisted ones (the guest form would refuse them).
+  const names = [...new Set(rows.map(b => b.package))];
+  const trips = date >= todayISO() ? loadPackages().filter(p => names.includes(p.name) &&
+    String(p.dates || '').split(',').map(s => s.trim()).includes(date)) : [];
+  const tripBtn = p => '<button type="button" class="mini-btn" data-act="datelink" data-p="' + esc(p.id) + '" data-d="' + esc(date) + '">' +
+    (names.length > 1 ? esc(p.name) : 'Copy link for this date') + '</button>';
   return '<section class="dep-day"><div class="bk-group">' +
       '<div><h3 class="day">' + esc(fmtDay(date)) + '</h3> ' + rows.length +
         (rows.length === 1 ? ' booking' : ' bookings') + ' \u00b7 ' + fixedN + ' fixed \u00b7 <b>' + sum.pax + ' PAX</b></div>' +
       '<div>' + pair('Total', money(sum.total)) + ' \u00b7 ' + pair('Paid', money(sum.paid)) +
         ' \u00b7 ' + pair('Remaining', '<b>' + money(sum.due) + '</b>') + '</div>' +
+      (trips.length ? '<div class="day-links">' + (names.length > 1 ? 'Copy link for this date:' : '') +
+        trips.map(tripBtn).join('') + '</div>' : '') +
     '</div>' + BK_HEAD + rows.map(b => bookingRow(b, admin)).join('') + '</section>';
 }
 
@@ -2293,7 +2314,7 @@ async function handleBookingAction(id, act) {
   const b = bookings.find(x => x.id === id);
   if (!b) return;
   if (act === 'link') {
-    copyText(bookingLink(id), 'Status link copied — send it to ' + b.name + '.');
+    copyText(bookingLink({ id }), 'Status link copied — send it to ' + b.name + '.');
   } else if (act === 'invoice') {
     if (dirty && !confirm('Start a new invoice for this booking? Unsaved changes will be lost.')) return;
     state = newInvoiceState(false);
@@ -3063,6 +3084,12 @@ function bindEvents() {
       $('depSearch').value = ''; $('depStatus').value = ''; $('depPayment').value = '';
       renderBookings(); return;
     }
+    if (btn.dataset.act === 'datelink') {
+      const p = loadPackages().find(x => x.id === btn.dataset.p);
+      copyText(bookingLink({ p: btn.dataset.p, d: btn.dataset.d }),
+        'Booking link for “' + (p ? p.name : '') + '”, ' + fmtDay(btn.dataset.d) + ' copied.');
+      return;
+    }
     const row = btn.closest('.bk-row');
     if (row) handleBookingAction(row.dataset.id, btn.dataset.act);
   });
@@ -3087,6 +3114,7 @@ function bindEvents() {
       const occ = document.querySelector('.pkg-occ[data-occ="' + pkg.id + '"]');
       addPackageToInvoice(pkg, occ ? occ.value : 'sharing');
     }
+    else if (btn.dataset.act === 'link') copyText(bookingLink({ p: pkg.id }), 'Booking link for “' + pkg.name + '” copied.');
     else if (btn.dataset.act === 'edit') {
       if (!isAdmin()) { toast('Admin only: Edit packages.', 'warn'); return; }
       openPkgEditor(pkg);
