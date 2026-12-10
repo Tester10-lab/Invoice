@@ -2396,8 +2396,8 @@ async function fullSync() {
       const cur = merged.get(r.id);
       if (!cur || (cur.updatedAt || '') <= (server.updatedAt || '')) merged.set(r.id, server);
     });
-    // Admin: push local changes that are newer than server
-    if (admin) {
+    // Admin + staff: push saved local changes that are newer than server
+    {
       const serverById = new Map((inv.data || []).map(r => [r.id, r]));
       const toPush = [...merged.values()].filter(i => {
         if (!i.savedAt) return false;                    // drafts stay local until saved
@@ -2648,14 +2648,6 @@ function bindEvents() {
       ' · Lalitpur Holidays';
   });
   window.addEventListener('afterprint', () => { document.title = APP_TITLE; });
-  $('btnNew').addEventListener('click', () => {
-    if (dirty && !confirm('Start a new invoice? Unsaved changes to the current one will be lost.')) return;
-    const hadInvoices = loadInvoices().length > 0;
-    state = newInvoiceState(!hadInvoices && !localStorage.getItem(LS_COMPANY));
-    dirty = false;
-    fillForm(); renderPreview();
-    toast('New invoice started.');
-  });
   $('btnSyncQty').addEventListener('click', () => {
     const adults = parseNum($('tripAdults').value || 0);
     const children = parseNum($('tripChildren').value || 0);

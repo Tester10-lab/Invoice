@@ -64,8 +64,8 @@ create trigger tour_packages_touch before update on public.tour_packages
 
 -- ------------------------------------------------------------
 -- Row Level Security: Admin (configured email) has full access.
--- Staff (all other authenticated users) have READ-ONLY access to invoices,
--- packages, and company settings. They CANNOT create/edit/delete.
+-- Staff (all other authenticated users) can create/edit invoices and read
+-- everything. Only admin can delete invoices or change packages/company.
 -- ------------------------------------------------------------
 alter table public.company_settings  enable row level security;
 alter table public.invoices          enable row level security;
@@ -86,6 +86,12 @@ create policy "staff_company_read"  on public.company_settings
   for select to authenticated using (true);
 create policy "staff_invoices_read" on public.invoices
   for select to authenticated using (true);
+drop policy if exists "staff_invoices_insert" on public.invoices;
+drop policy if exists "staff_invoices_update" on public.invoices;
+create policy "staff_invoices_insert" on public.invoices
+  for insert to authenticated with check (true);
+create policy "staff_invoices_update" on public.invoices
+  for update to authenticated using (true) with check (true);
 create policy "staff_packages_read" on public.tour_packages
   for select to authenticated using (true);
 create policy "staff_deletions_read" on public.invoice_deletions
