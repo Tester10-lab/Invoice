@@ -39,6 +39,7 @@ dt{color:var(--muted)} dd{margin:0;font-weight:600;min-width:0;overflow-wrap:any
 .phone-row select{width:auto;flex:0 0 auto;padding-right:6px}
 .phone-row input{flex:1;min-width:0}
 .opt{font-weight:400;color:var(--muted)}
+.field-msg{margin:6px 0 0;font-size:12.5px;color:var(--accent-ink)}
 @media (max-width:420px){body{padding:12px}.card{padding:28px 20px}}
 </style>
 </head>
@@ -72,6 +73,9 @@ dt{color:var(--muted)} dd{margin:0;font-weight:600;min-width:0;overflow-wrap:any
       <input id="fEmail" type="email" maxlength="254" autocomplete="email"></div>
     <div class="field"><label for="fPackage">Package</label>
       <select id="fPackage" required><option value="">Loading packages…</option></select></div>
+    <div class="field"><label for="fRoom">Room type</label>
+      <select id="fRoom" required><option value="sharing">Sharing basis (2-3 people per room) — included</option></select>
+      <p class="field-msg" id="fRoomMsg" role="alert" hidden>A single room is for one traveller. For 2 or more travellers, please choose Couple or Sharing.</p></div>
     <p class="price-note" id="fPrice" hidden></p>
     <div class="field"><label for="fDate" id="fDateLabel">Travel date</label>
       <select id="fDateSel" required hidden disabled></select>
@@ -92,6 +96,7 @@ dt{color:var(--muted)} dd{margin:0;font-weight:600;min-width:0;overflow-wrap:any
       <dt>Package</dt><dd id="sPackage"></dd>
       <dt>Travel date</dt><dd id="sDate"></dd>
       <dt>Travellers</dt><dd id="sPax"></dd>
+      <dt>Room</dt><dd id="sRoom"></dd>
       <dt>Pick-up</dt><dd id="sPickup"></dd>
     </dl>
     <p class="hint">Bookmark or save this link to check your departure status anytime:<br><span id="sLink"></span></p>
@@ -134,6 +139,9 @@ function intlPhone(code, typed) {
   return '+' + (n.startsWith(c) && n.length - c.length >= 9 ? n : c + n);
 }
 const PHONE_MSG = 'Please enter your phone / WhatsApp number using digits only (at least 7).';
+const ROOMS = { sharing: 'Sharing basis', couple: 'Couple / private room', single: 'Single room' };
+/* per-person room supplement for a package: couple_extra / single_extra, 0 for sharing */
+const roomExtra = (p, room) => (p && Number(p[room + '_extra'])) || 0;
 
 const bookingId = new URLSearchParams(location.search).get('id');
 if (bookingId) showStatus(bookingId); else showForm();
@@ -152,6 +160,7 @@ async function showStatus(id) {
   $('sPackage').textContent = b.package;
   $('sDate').textContent = fmtDate(b.travel_date);
   $('sPax').textContent = b.pax ?? '—';
+  $('sRoom').textContent = ROOMS[b.room_type] || '—';
   $('sPickup').textContent = b.pickup;
   $('sLink').textContent = location.href;
   $('statusView').hidden = false;
@@ -161,7 +170,7 @@ async function showForm() {
   $('bookForm').hidden = false;
   $('fDate').min = today;
   const { data, error } = await db.from('tour_packages')
-    .select('name, duration, dates, price').order('sort_order');
+    .select('id, name, duration, dates, price, couple_extra, single_extra').order('sort_order');
   if (error) return fail('Could not load packages: ' + why(error) + '. Please try again later.');
   const pkgs = data || [];
   const label = p => p.name + (p.duration ? ' — ' + p.duration : '') +
@@ -169,19 +178,39 @@ async function showForm() {
   $('fPackage').replaceChildren(new Option('Select a package', ''),
     ...pkgs.map((p, i) => new Option(label(p), i)));
 
-  /* per person × travellers, recalculated whenever either changes */
+  /* room types this package offers: sharing always, couple / single only
+     when the package charges a supplement for them */
+  function fillRooms() {
+    const p = pkgs[$('fPackage').value], keep = $('fRoom').value;
+    const opts = [new Option('Sharing basis (2-3 people per room) — included', 'sharing')];
+    if (roomExtra(p, 'couple') > 0) opts.push(new Option('Couple / private room — +' + money(roomExtra(p, 'couple')) + ' per person', 'couple'));
+    if (roomExtra(p, 'single') > 0) opts.push(new Option('Single room (just for me) — +' + money(roomExtra(p, 'single')) + ' per person', 'single'));
+    $('fRoom').replaceChildren(...opts);
+    $('fRoom').value = opts.some(o => o.value === keep) ? keep : 'sharing';
+  }
+  /* a single room is for one traveller */
+  function roomCheck() {
+    const bad = $('fRoom').value === 'single' && Number($('fPax').value) > 1;
+    $('fRoomMsg').hidden = !bad;
+    $('fRoom').setCustomValidity(bad ? $('fRoomMsg').textContent : '');
+    return !bad;
+  }
+
+  /* (price + room supplement) per person × travellers, recalculated on every change */
   function showPrice() {
     const p = pkgs[$('fPackage').value];
     const unit = p ? Number(p.price) || 0 : 0;
+    const extra = roomExtra(p, $('fRoom').value), pp = unit + extra;
     const pax = Math.max(1, Math.min(50, Number($('fPax').value) || 1));
     if (!p || unit <= 0) { $('fPrice').hidden = true; return; }
-    $('fPrice').innerHTML = money(unit) + ' per person' +
-      (pax > 1 ? ' × ' + pax + ' travellers = <b>' + money(unit * pax) + '</b>' : '') +
+    $('fPrice').innerHTML = (extra ? money(unit) + ' + ' + money(extra) + ' room = ' : '') + money(pp) + ' per person' +
+      (pax > 1 ? ' × ' + pax + ' travellers = <b>' + money(pp * pax) + '</b>' : '') +
       '<small>Indicative only — we confirm the final amount before you pay.</small>';
     $('fPrice').hidden = false;
   }
-  $('fPackage').addEventListener('change', showPrice);
-  $('fPax').addEventListener('input', showPrice);
+  $('fPackage').addEventListener('change', () => { fillRooms(); roomCheck(); showPrice(); });
+  $('fRoom').addEventListener('change', () => { roomCheck(); showPrice(); });
+  $('fPax').addEventListener('input', () => { roomCheck(); showPrice(); });
 
   // packages with scheduled departure dates → pick from those; otherwise any date.
   // The control not in use is hidden AND disabled (so it is not focusable,
@@ -213,6 +242,7 @@ async function showForm() {
       phone: intlPhone($('fCode').value, $('fPhone').value),
       email: email || null,
       package: p ? p.name : '',
+      room_type: $('fRoom').value,
       travel_date,
       pax: Number($('fPax').value),
       pickup: $('fPickup').value.trim(),
@@ -225,6 +255,7 @@ async function showForm() {
     if (travel_date < today) return formError('Please choose a travel date from today onwards.');
     if (!Number.isInteger(row.pax) || row.pax < 1 || row.pax > 50)
       return formError('Number of travellers (PAX) must be between 1 and 50.');
+    if (!roomCheck()) return $('fRoom').focus();
     $('fSubmit').disabled = true;
     const { error } = await db.from('bookings').insert(row);
     if (error) {
