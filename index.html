@@ -574,6 +574,8 @@ body[data-view="departures"] .inv-only{display:none !important}
   grid-template-areas:"guest pkg pax amount paid due status act";
 }
 .bk-row .c-status{padding-left:10px}
+.bk-row .cust small{display:block;overflow-wrap:anywhere}
+.bk-row .c-guest a{color:var(--teal)}
 .bk-row.head{position:static}
 .bk-row:last-child{border-bottom:none}
 .bk-row .c-guest{grid-area:guest}  .bk-row .c-pkg{grid-area:pkg}
@@ -2068,11 +2070,14 @@ function savePkgEditor() {
 
 function closePackages() { $('packagesModal').classList.remove('open'); }
 
+/* bookings.room_type → words, for invoice lines and the Departures rows */
+const ROOM_NAMES = { sharing: 'twin sharing', couple: 'couple / private room', single: 'single room' };
+
 /** Add a package as a per-person line item; qty defaults to travelers on the trip.
     occupancy: 'sharing' (default), 'couple' or 'single' — adds that room's per-person extra. */
 function addPackageToInvoice(pkg, occupancy) {
   const extra = { couple: parseNum(pkg.coupleExtra), single: parseNum(pkg.singleExtra) }[occupancy] || 0;
-  const room = extra > 0 ? { couple: 'couple / private room', single: 'single room' }[occupancy] : '';
+  const room = extra > 0 ? ROOM_NAMES[occupancy] : '';
   const perPerson = round2(parseNum(pkg.price) + extra);
   const pax = (parseNum(state.trip.adults) || 0) + (parseNum(state.trip.children) || 0);
   state.items.push({
@@ -2112,6 +2117,18 @@ const bookingLink = (params = {}) => {
   Object.entries(params).forEach(([k, v]) => { if (v) url.searchParams.set(k, v); });
   return url.href;
 };
+/* a booking's phone and email; old bookings had both in the one contact box */
+function bookingContact(b) {
+  const c = String(b.contact || '').trim(), mail = c.includes('@');
+  return { phone: b.phone || (mail ? '' : c), email: b.email || (mail ? c : '') };
+}
+/* WhatsApp chat with a guest. wa.me wants the whole number as digits; new
+   bookings store +<code><number>, older ones may lack the code: assume Nepal. */
+function waLink(phone) {
+  const raw = String(phone).trim(), d = raw.replace(/\D/g, '').replace(/^0+/, '');
+  // ponytail: "already has 977" = starts with it and is long enough for 977 + a number
+  return 'https://wa.me/' + (raw.startsWith('+') || (d.startsWith('977') && d.length >= 12) ? d : '977' + d);
+}
 /* WhatsApp share of a package: name, price per person and its booking link */
 const pkgWhatsApp = p => 'https://wa.me/?text=' + encodeURIComponent(
   p.name + (p.duration ? ' — ' + p.duration : '') + '\n' +
@@ -2165,9 +2182,13 @@ function bookingRow(b, admin) {
   const money = (f, label, v) => '<span class="bk-money c-' + f + '" data-label="' + label + '">' +
     '<input type="number" min="0" step="0.01" data-f="' + f + '" value="' + v + '" ' +
     'aria-label="' + label + ' for ' + esc(b.name) + '"></span>';
+  const { phone, email } = bookingContact(b);
   return '<div class="hist-row bk-row" data-id="' + esc(b.id) + '">' +
-    '<span class="cust c-guest"><b>' + esc(b.name) + '</b><small>' + esc(b.contact) + '</small></span>' +
-    '<span class="cust c-pkg"><b>' + esc(b.package) + '</b><small>Pick-up: ' + esc(b.pickup) + '</small></span>' +
+    '<span class="cust c-guest"><b>' + esc(b.name) + '</b>' +
+      (phone ? '<small><a href="' + esc(waLink(phone)) + '" target="_blank" rel="noopener" title="Chat on WhatsApp">' + esc(phone) + '</a></small>' : '') +
+      (email ? '<small>' + esc(email) + '</small>' : '') + '</span>' +
+    '<span class="cust c-pkg"><b>' + esc(b.package) + '</b>' +
+      '<small>Room: ' + (ROOM_NAMES[b.room_type] || ROOM_NAMES.sharing) + '</small><small>Pick-up: ' + esc(b.pickup) + '</small></span>' +
     '<span class="c-pax" data-label="PAX">' + paxOf(b) + '</span>' +
     money('amount', 'Total', m.total) + money('paid', 'Paid', m.paid) +
     '<span class="amt c-due" data-label="Remaining">' + formatMoney(m.due, BOOKING_CUR) + '</span>' +
@@ -2188,6 +2209,7 @@ function dayBlock(date, rows, admin) {
     return { total: a.total + m.total, paid: a.paid + m.paid, due: a.due + m.due, pax: a.pax + paxOf(b) };
   }, { total: 0, paid: 0, due: 0, pax: 0 });
   const fixedN = rows.filter(b => b.status === 'fixed').length;
+  const roomN = t => rows.filter(b => b.room_type === t).length;
   const pair = (label, v) => '<span class="nw">' + label + ' ' + v + '</span>';
   const money = v => formatMoney(v, BOOKING_CUR);
   // trip links for this date: one per booked package that lists it as a departure.
@@ -2199,7 +2221,8 @@ function dayBlock(date, rows, admin) {
     (names.length > 1 ? esc(p.name) : 'Copy link for this date') + '</button>';
   return '<section class="dep-day"><div class="bk-group">' +
       '<div><h3 class="day">' + esc(fmtDay(date)) + '</h3> ' + rows.length +
-        (rows.length === 1 ? ' booking' : ' bookings') + ' \u00b7 ' + fixedN + ' fixed \u00b7 <b>' + sum.pax + ' PAX</b></div>' +
+        (rows.length === 1 ? ' booking' : ' bookings') + ' \u00b7 ' + fixedN + ' fixed \u00b7 <b>' + sum.pax + ' PAX</b>' +
+        ' \u00b7 ' + roomN('couple') + ' couple \u00b7 ' + roomN('single') + ' single</div>' +
       '<div>' + pair('Total', money(sum.total)) + ' \u00b7 ' + pair('Paid', money(sum.paid)) +
         ' \u00b7 ' + pair('Remaining', '<b>' + money(sum.due) + '</b>') + '</div>' +
       (trips.length ? '<div class="day-links">' + (names.length > 1 ? 'Copy link for this date:' : '') +
@@ -2227,7 +2250,7 @@ function renderBookings() {
     const rows = bookings.filter(b =>
         (!status || b.status === status) &&
         (!payment || bookingMoney(b).key === payment) &&
-        (!q || [b.name, b.contact, b.package, b.pickup].some(x => String(x || '').toLowerCase().includes(q))))
+        (!q || [b.name, b.contact, b.phone, b.email, b.package, b.pickup].some(x => String(x || '').toLowerCase().includes(q))))
       .sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));  // first booked first
     const filtered = !!(q || status || payment);
     count = (filtered ? rows.length + ' of ' : '') + bookings.length + (bookings.length === 1 ? ' booking' : ' bookings');
