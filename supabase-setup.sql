@@ -240,7 +240,8 @@ create policy "admin_all_bookings" on public.bookings
 -- guests look up ONE booking by its unguessable id: booking_status(),
 -- defined once at the end of this file (after the pax column exists).
 
--- the guest form lists packages, so the public may read the catalog
+-- the guest form lists packages (and their room supplements), so the
+-- public may read the catalog; only admin can change it (admin_packages_all)
 drop policy if exists "public_packages_read" on public.tour_packages;
 create policy "public_packages_read" on public.tour_packages
   for select to anon using (true);
@@ -310,15 +311,50 @@ alter table public.bookings
 alter table public.bookings
   add constraint bookings_pax_range check (pax between 1 and 50);
 
+-- ============================================================
+-- Room type, phone and email — re-runnable.
+-- Packages get a single-room supplement beside the couple one. A booking
+-- records the room the guest asked for, a phone number in international
+-- form (+9779800000000) and an optional email. The old one-box `contact`
+-- column is kept for old bookings; new bookings leave it empty.
+-- ============================================================
+alter table public.tour_packages add column if not exists single_extra numeric not null default 0;
+
+alter table public.bookings add column if not exists room_type text not null default 'sharing';
+alter table public.bookings drop constraint if exists bookings_room_type_check;
+alter table public.bookings add constraint bookings_room_type_check
+  check (room_type in ('sharing', 'couple', 'single'));
+alter table public.bookings add column if not exists phone text;
+alter table public.bookings add column if not exists email text;
+alter table public.bookings alter column contact drop not null;
+
+-- one-time backfill of old rows (matches nothing on later runs)
+update public.bookings set phone = contact
+  where phone is null and contact is not null and contact not like '%@%';
+update public.bookings set email = contact
+  where email is null and contact is not null and contact like '%@%';
+
+-- Like the other guest fields: a length limit. And now that contact may be
+-- empty, every booking must still have some way to reach the guest.
+alter table public.bookings drop constraint if exists bookings_phone_len;
+alter table public.bookings add constraint bookings_phone_len check (length(phone) between 3 and 120);
+alter table public.bookings drop constraint if exists bookings_email_len;
+alter table public.bookings add constraint bookings_email_len check (length(email) between 3 and 254);
+alter table public.bookings drop constraint if exists bookings_reachable;
+alter table public.bookings add constraint bookings_reachable check (phone is not null or contact is not null);
+
+-- "guest_insert_booking" (above) pins only status, amount and paid, so the
+-- guest form may send room_type, phone and email: none is money or status.
+
 -- The guest's own status link (book.html?id=<uuid>): one booking by its
 -- unguessable id, read-only, no contact and no money.
 -- It returns a table, and `create or replace` cannot change the columns of
 -- an existing table-returning function, so drop it and create it again.
 drop function if exists public.booking_status(uuid);
 create function public.booking_status(p_id uuid)
-returns table (name text, package text, travel_date date, pickup text, status text, pax int)
+returns table (name text, package text, travel_date date, pickup text, status text, pax int, room_type text)
 language sql stable security definer set search_path = public as $$
-  select b.name, b.package, b.travel_date, b.pickup, b.status, b.pax
+  select b.name, b.package, b.travel_date, b.pickup, b.status, b.pax, b.room_type
   from public.bookings b where b.id = p_id
 $$;
 grant execute on function public.booking_status(uuid) to anon, authenticated;
