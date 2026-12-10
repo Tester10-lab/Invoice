@@ -2244,10 +2244,16 @@ async function handleBookingAction(id, act) {
     state.customer[b.contact.includes('@') ? 'email' : 'phone'] = b.contact;
     state.trip.package = b.package;
     state.trip.start = b.travel_date;
+    // PAX → traveller count and one seat row per traveller (the seat list
+    // overwrites the counts once edited, so both must agree)
+    const pax = paxOf(b);
+    state.trip.adults = pax;
+    state.trip.children = 0;
+    state.trip.travelers = Array.from({ length: pax }, (_, i) => ({ name: i ? '' : b.name, tier: 'adult', seat: i + 1 }));
     dirty = true;
     fillForm(); renderPreview();
     goView('invoice');
-    toast('Invoice started for ' + b.name + ' — add the package line and save.');
+    toast('Invoice started for ' + b.name + ' (' + pax + ' PAX) — add the package line and save.');
   } else if (act === 'toggle') {
     if (!isAdmin()) { toast('Admin only: Confirm departures.', 'warn'); return; }
     const status = b.status === 'fixed' ? 'enquiry' : 'fixed';
