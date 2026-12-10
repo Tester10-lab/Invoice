@@ -52,6 +52,8 @@ dt{color:var(--muted)} dd{margin:0;font-weight:600;min-width:0;overflow-wrap:any
     <div class="field"><label for="fDate" id="fDateLabel">Travel date</label>
       <select id="fDateSel" required hidden disabled></select>
       <input type="date" id="fDate" required></div>
+    <div class="field"><label for="fPax">Number of travellers (PAX)</label>
+      <input type="number" id="fPax" required min="1" max="50" step="1" value="1" inputmode="numeric"></div>
     <div class="field"><label for="fPickup">Pick-up location</label>
       <input id="fPickup" required maxlength="200" placeholder="e.g. Thamel, hotel name"></div>
     <button type="submit" id="fSubmit">Send booking enquiry</button>
@@ -65,6 +67,7 @@ dt{color:var(--muted)} dd{margin:0;font-weight:600;min-width:0;overflow-wrap:any
       <dt>Name</dt><dd id="sName"></dd>
       <dt>Package</dt><dd id="sPackage"></dd>
       <dt>Travel date</dt><dd id="sDate"></dd>
+      <dt>Travellers</dt><dd id="sPax"></dd>
       <dt>Pick-up</dt><dd id="sPickup"></dd>
     </dl>
     <p class="hint">Bookmark or save this link to check your departure status anytime:<br><span id="sLink"></span></p>
@@ -101,6 +104,7 @@ async function showStatus(id) {
   $('sName').textContent = b.name;
   $('sPackage').textContent = b.package;
   $('sDate').textContent = fmtDate(b.travel_date);
+  $('sPax').textContent = b.pax ?? '—';
   $('sPickup').textContent = b.pickup;
   $('sLink').textContent = location.href;
   $('statusView').hidden = false;
@@ -138,11 +142,14 @@ async function showForm() {
       contact: $('fContact').value.trim(),
       package: p ? p.name : '',
       travel_date,
+      pax: Number($('fPax').value),
       pickup: $('fPickup').value.trim(),
     };
     const missing = !row.name || row.contact.length < 3 || !row.package || !ISO.test(travel_date) || !row.pickup;
     if (missing) return formError('Please fill in every field.');
     if (travel_date < today) return formError('Please choose a travel date from today onwards.');
+    if (!Number.isInteger(row.pax) || row.pax < 1 || row.pax > 50)
+      return formError('Number of travellers (PAX) must be between 1 and 50.');
     $('fSubmit').disabled = true;
     const { error } = await db.from('bookings').insert(row);
     if (error) {
