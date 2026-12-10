@@ -97,28 +97,46 @@ create policy "staff_packages_read" on public.tour_packages
 create policy "staff_deletions_read" on public.invoice_deletions
   for select to authenticated using (true);
 
--- ADMIN: Full access (INSERT, UPDATE, DELETE) — uses email check
--- Replace 'admin@lalitpurholidays.com' with your actual admin email(s)
--- You can add multiple emails: auth.jwt() ->> 'email' IN ('admin1@...', 'admin2@...')
+-- ------------------------------------------------------------
+-- WHO IS ADMIN  — edit this ONE place (and window.ADMIN_EMAILS in config.js)
+-- ------------------------------------------------------------
+create table if not exists public.admin_emails (
+  email text primary key
+);
+alter table public.admin_emails enable row level security;
+-- no policies: nobody can read or change this list from the browser.
+-- is_admin() is security definer, so it can still check it.
+
+create or replace function public.is_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.admin_emails
+    where lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+  )
+$$;
+grant execute on function public.is_admin() to authenticated;
+
+-- >>> PUT YOUR REAL ADMIN LOGIN HERE (the Supabase user you sign in as) <<<
+insert into public.admin_emails (email) values
+  ('admin@lalitpurholidays.com')
+on conflict (email) do nothing;
+
+-- ADMIN: Full access (INSERT, UPDATE, DELETE) on everything
 create policy "admin_company_all" on public.company_settings
   for all to authenticated
-  using (auth.jwt() ->> 'email' IN ('admin@lalitpurholidays.com'))
-  with check (auth.jwt() ->> 'email' IN ('admin@lalitpurholidays.com'));
+  using (public.is_admin()) with check (public.is_admin());
 
 create policy "admin_invoices_all" on public.invoices
   for all to authenticated
-  using (auth.jwt() ->> 'email' IN ('admin@lalitpurholidays.com'))
-  with check (auth.jwt() ->> 'email' IN ('admin@lalitpurholidays.com'));
+  using (public.is_admin()) with check (public.is_admin());
 
 create policy "admin_packages_all" on public.tour_packages
   for all to authenticated
-  using (auth.jwt() ->> 'email' IN ('admin@lalitpurholidays.com'))
-  with check (auth.jwt() ->> 'email' IN ('admin@lalitpurholidays.com'));
+  using (public.is_admin()) with check (public.is_admin());
 
 create policy "admin_deletions_all" on public.invoice_deletions
   for all to authenticated
-  using (auth.jwt() ->> 'email' IN ('admin@lalitpurholidays.com'))
-  with check (auth.jwt() ->> 'email' IN ('admin@lalitpurholidays.com'));
+  using (public.is_admin()) with check (public.is_admin());
 
 -- optional helper: invoices by year (for future reporting)
 create index if not exists invoices_number_idx on public.invoices (number);
@@ -158,8 +176,7 @@ create policy "staff_read_bookings" on public.bookings
   for select to authenticated using (true);
 create policy "admin_all_bookings" on public.bookings
   for all to authenticated
-  using (auth.jwt() ->> 'email' IN ('admin@lalitpurholidays.com'))
-  with check (auth.jwt() ->> 'email' IN ('admin@lalitpurholidays.com'));
+  using (public.is_admin()) with check (public.is_admin());
 
 -- guests look up ONE booking by its unguessable id (no listing, no contact shown)
 create or replace function public.booking_status(p_id uuid)

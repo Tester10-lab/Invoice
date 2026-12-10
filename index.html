@@ -1125,11 +1125,14 @@ const $ = id => document.getElementById(id);
 const clone = o => JSON.parse(JSON.stringify(o));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
-/** Admin check: admin can manage company settings, delete invoices, manage packages.
-    Staff can create/save invoices. Configure admin emails in ADMIN_EMAILS below. */
-const ADMIN_EMAILS = ['admin@lalitpurholidays.com']; // Add admin emails here
+/** Admin check: admin can manage company settings, delete invoices, manage packages,
+    and confirm fixed departures. Staff can create/save invoices.
+    Admin emails live in config.js (window.ADMIN_EMAILS) — one place, and they must
+    match the rows in public.admin_emails in Supabase or the database will refuse. */
+const ADMIN_EMAILS = (window.ADMIN_EMAILS || [])
+  .map(e => String(e).trim().toLowerCase()).filter(Boolean);
 function isAdmin() {
-  return CLOUD.user && ADMIN_EMAILS.includes(CLOUD.user.email);
+  return !!CLOUD.user && ADMIN_EMAILS.includes(String(CLOUD.user.email || '').toLowerCase());
 }
 function isStaff() {
   return CLOUD.user && !isAdmin(); // signed in but not admin
@@ -2293,7 +2296,13 @@ function initCloud() {
   CLOUD.client.auth.onAuthStateChange((event, session) => {
     CLOUD.user = (session && session.user) || null;
     updateAuthUI();
-    if (event === 'SIGNED_IN' && CLOUD.user) fullSync();
+    if (event === 'SIGNED_IN' && CLOUD.user) {
+      if (!ADMIN_EMAILS.length) {
+        console.warn('No admin configured: set window.ADMIN_EMAILS in config.js.');
+        toast('No admin email set in config.js — admin actions stay locked.', 'warn');
+      }
+      fullSync();
+    }
     if (event === 'SIGNED_OUT') toast('Signed out — working locally until you sign in.');
   });
 }
