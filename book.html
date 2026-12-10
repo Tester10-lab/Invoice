@@ -29,8 +29,9 @@ button:disabled{opacity:.6;cursor:not-allowed}
 .status.fixed{background:#e2f4eb;color:var(--ok)}
 .status small{display:block;font-weight:500;font-size:13px;margin-top:4px}
 dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0 0 20px;font-size:14px}
-dt{color:var(--muted)} dd{margin:0;font-weight:600}
-.hint{font-size:12.5px;color:var(--muted);text-align:center;word-break:break-all}
+dt{color:var(--muted)} dd{margin:0;font-weight:600;min-width:0;overflow-wrap:anywhere}
+.hint{font-size:12.5px;color:var(--muted);text-align:center;overflow-wrap:anywhere}
+@media (max-width:420px){body{padding:12px}.card{padding:28px 20px}}
 </style>
 </head>
 <body>
@@ -48,9 +49,9 @@ dt{color:var(--muted)} dd{margin:0;font-weight:600}
       <input id="fContact" required minlength="3" maxlength="120" autocomplete="tel"></div>
     <div class="field"><label for="fPackage">Package</label>
       <select id="fPackage" required><option value="">Loading packages…</option></select></div>
-    <div class="field"><label for="fDate">Travel date</label>
-      <select id="fDateSel" hidden></select>
-      <input type="date" id="fDate"></div>
+    <div class="field"><label for="fDate" id="fDateLabel">Travel date</label>
+      <select id="fDateSel" required hidden disabled></select>
+      <input type="date" id="fDate" required></div>
     <div class="field"><label for="fPickup">Pick-up location</label>
       <input id="fPickup" required maxlength="200" placeholder="e.g. Thamel, hotel name"></div>
     <button type="submit" id="fSubmit">Send booking enquiry</button>
@@ -81,6 +82,8 @@ const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 const fmtDate = iso => new Date(iso + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 function fail(msg) { $('pageMsg').textContent = msg; $('pageMsg').hidden = false; }
+function formError(msg) { $('formMsg').textContent = msg; $('formMsg').hidden = false; }
+const why = error => String((error && error.message) || 'unknown error').replace(/\.$/, '');   // real Supabase message
 
 const bookingId = new URLSearchParams(location.search).get('id');
 if (bookingId) showStatus(bookingId); else showForm();
@@ -88,7 +91,8 @@ if (bookingId) showStatus(bookingId); else showForm();
 async function showStatus(id) {
   const { data, error } = await db.rpc('booking_status', { p_id: id });
   const b = data && data[0];
-  if (error || !b) return fail('Booking not found. Please check your link or contact us.');
+  if (error) return fail('Could not load your booking: ' + why(error) + '. Please try again later.');
+  if (!b) return fail('Booking not found. Please check your link or contact us.');
   const fixed = b.status === 'fixed';
   $('sBadge').className = 'status ' + b.status;
   $('sBadge').innerHTML = fixed
@@ -106,24 +110,28 @@ async function showForm() {
   $('bookForm').hidden = false;
   $('fDate').min = today;
   const { data, error } = await db.from('tour_packages').select('name, duration, dates').order('sort_order');
-  if (error) return fail('Could not load packages. Please try again later.');
+  if (error) return fail('Could not load packages: ' + why(error) + '. Please try again later.');
   const pkgs = data || [];
   $('fPackage').replaceChildren(new Option('Select a package', ''),
     ...pkgs.map((p, i) => new Option(p.name + (p.duration ? ' — ' + p.duration : ''), i)));
 
-  // packages with scheduled departure dates → pick from those; otherwise any date
+  // packages with scheduled departure dates → pick from those; otherwise any date.
+  // The control not in use is hidden AND disabled (so it is not focusable,
+  // validated or submitted), and the label follows the one that is shown.
   $('fPackage').addEventListener('change', () => {
     const p = pkgs[$('fPackage').value];
     const dates = p ? String(p.dates || '').split(',').map(s => s.trim()).filter(d => ISO.test(d) && d >= today) : [];
-    $('fDateSel').hidden = !dates.length;
-    $('fDate').hidden = !!dates.length;
-    $('fDateSel').innerHTML = dates.map(d => '<option value="' + d + '">' + fmtDate(d) + '</option>').join('');
+    const pick = dates.length > 0;
+    $('fDateSel').replaceChildren(new Option('Select a departure date', ''), ...dates.map(d => new Option(fmtDate(d), d)));
+    $('fDateSel').hidden = $('fDateSel').disabled = !pick;
+    $('fDate').hidden = $('fDate').disabled = pick;
+    $('fDateLabel').htmlFor = pick ? 'fDateSel' : 'fDate';
   });
 
   $('bookForm').addEventListener('submit', async e => {
     e.preventDefault();
     const p = pkgs[$('fPackage').value];
-    const travel_date = $('fDateSel').hidden ? $('fDate').value : $('fDateSel').value;
+    const travel_date = ($('fDateSel').disabled ? $('fDate') : $('fDateSel')).value;
     const row = {
       id: crypto.randomUUID(),
       name: $('fName').value.trim(),
@@ -133,14 +141,13 @@ async function showForm() {
       pickup: $('fPickup').value.trim(),
     };
     const missing = !row.name || row.contact.length < 3 || !row.package || !ISO.test(travel_date) || !row.pickup;
-    if (missing) { $('formMsg').textContent = 'Please fill in every field.'; $('formMsg').hidden = false; return; }
+    if (missing) return formError('Please fill in every field.');
+    if (travel_date < today) return formError('Please choose a travel date from today onwards.');
     $('fSubmit').disabled = true;
     const { error } = await db.from('bookings').insert(row);
     if (error) {
       $('fSubmit').disabled = false;
-      $('formMsg').textContent = 'Could not send your enquiry. Please try again.';
-      $('formMsg').hidden = false;
-      return;
+      return formError('Could not send your enquiry: ' + why(error) + '. Please try again or contact us.');
     }
     location.search = '?id=' + row.id;   // go to the guest's own status page
   });
