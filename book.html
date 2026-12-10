@@ -219,14 +219,10 @@ async function showForm() {
       '<small>Indicative only — we confirm the final amount before you pay.</small>';
     $('fPrice').hidden = false;
   }
-  $('fPackage').addEventListener('change', () => { fillRooms(); roomCheck(); showPrice(); });
-  $('fRoom').addEventListener('change', () => { roomCheck(); showPrice(); });
-  $('fPax').addEventListener('input', () => { roomCheck(); showPrice(); });
-
   // packages with scheduled departure dates → pick from those; otherwise any date.
   // The control not in use is hidden AND disabled (so it is not focusable,
   // validated or submitted), and the label follows the one that is shown.
-  $('fPackage').addEventListener('change', () => {
+  function fillDates() {
     const p = pkgs[$('fPackage').value];
     const dates = p ? String(p.dates || '').split(',').map(s => s.trim()).filter(d => ISO.test(d) && d >= today) : [];
     const pick = dates.length > 0;
@@ -234,7 +230,12 @@ async function showForm() {
     $('fDateSel').hidden = $('fDateSel').disabled = !pick;
     $('fDate').hidden = $('fDate').disabled = pick;
     $('fDateLabel').htmlFor = pick ? 'fDateSel' : 'fDate';
-  });
+  }
+
+  // one handler per control: a package change rebuilds rooms, price and dates
+  $('fPackage').addEventListener('change', () => { fillRooms(); roomCheck(); showPrice(); fillDates(); });
+  $('fRoom').addEventListener('change', () => { roomCheck(); showPrice(); });
+  $('fPax').addEventListener('input', () => { roomCheck(); showPrice(); });
 
   /* A trip link, /b?p=<package id> or /b?p=<id>&d=YYYY-MM-DD, fixes the
      package (and the date, if it is one of the package's future departures).
