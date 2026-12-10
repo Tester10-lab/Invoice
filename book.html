@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lalitpur Holidays — Book Your Trip</title>
+<link rel="icon" href="logo.png">
+<style>
+:root{--teal-900:#07333b;--teal:#0e5663;--teal-50:#eef6f7;--accent:#d96b28;--accent-ink:#b4531c;--accent-50:#fdf1e8;
+  --bg:#edf1f2;--ink:#20343a;--muted:#51686f;--line:#d7e2e4;--ok:#1e7a4f;
+  --font:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--font);background:linear-gradient(135deg,var(--teal-50),var(--bg));color:var(--ink);
+  font-size:15px;line-height:1.6;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+.card{background:#fff;border-radius:12px;box-shadow:0 10px 40px rgba(7,51,59,.15);padding:36px 32px;width:100%;max-width:460px}
+.logo{display:block;width:84px;height:84px;object-fit:contain;margin:0 auto 12px}
+h1{font-size:21px;color:var(--teal-900);text-align:center;margin:0 0 4px}
+.sub{text-align:center;color:var(--muted);font-size:14px;margin:0 0 24px}
+label{display:block;font-size:13px;font-weight:600;margin:0 0 6px}
+.field{margin-bottom:16px}
+input,select{width:100%;padding:11px 13px;border:2px solid var(--line);border-radius:10px;font:inherit;color:var(--ink);background:#fff}
+input:focus,select:focus{outline:none;border-color:var(--teal);box-shadow:0 0 0 3px rgba(14,86,99,.15)}
+button{width:100%;padding:14px;border:none;border-radius:10px;font:inherit;font-weight:700;color:#fff;cursor:pointer;
+  background:linear-gradient(180deg,var(--accent),#cc6324);margin-top:4px}
+button:disabled{opacity:.6;cursor:not-allowed}
+.msg{background:var(--accent-50);border:1px solid var(--accent);color:var(--accent-ink);padding:10px 12px;border-radius:8px;font-size:13px;margin-bottom:16px}
+.status{text-align:center;padding:16px;border-radius:10px;font-weight:700;margin-bottom:20px}
+.status.enquiry{background:var(--accent-50);color:var(--accent-ink)}
+.status.fixed{background:#e2f4eb;color:var(--ok)}
+.status small{display:block;font-weight:500;font-size:13px;margin-top:4px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0 0 20px;font-size:14px}
+dt{color:var(--muted)} dd{margin:0;font-weight:600}
+.hint{font-size:12.5px;color:var(--muted);text-align:center;word-break:break-all}
+</style>
+</head>
+<body>
+<main class="card">
+  <img src="logo.png" alt="Lalitpur Holidays" class="logo" onerror="this.style.display='none'">
+  <h1>Lalitpur Holidays</h1>
+
+  <!-- booking form (shown when there is no ?id=) -->
+  <form id="bookForm" hidden>
+    <p class="sub">Fill in your details and we'll get back to you to confirm.</p>
+    <div class="msg" id="formMsg" role="alert" hidden></div>
+    <div class="field"><label for="fName">Full name</label>
+      <input id="fName" required maxlength="120" autocomplete="name"></div>
+    <div class="field"><label for="fContact">Contact (phone / WhatsApp / email)</label>
+      <input id="fContact" required minlength="3" maxlength="120" autocomplete="tel"></div>
+    <div class="field"><label for="fPackage">Package</label>
+      <select id="fPackage" required><option value="">Loading packages…</option></select></div>
+    <div class="field"><label for="fDate">Travel date</label>
+      <select id="fDateSel" hidden></select>
+      <input type="date" id="fDate"></div>
+    <div class="field"><label for="fPickup">Pick-up location</label>
+      <input id="fPickup" required maxlength="200" placeholder="e.g. Thamel, hotel name"></div>
+    <button type="submit" id="fSubmit">Send booking enquiry</button>
+  </form>
+
+  <!-- status view (book.html?id=...) -->
+  <section id="statusView" hidden>
+    <p class="sub">Your booking</p>
+    <div class="status" id="sBadge"></div>
+    <dl>
+      <dt>Name</dt><dd id="sName"></dd>
+      <dt>Package</dt><dd id="sPackage"></dd>
+      <dt>Travel date</dt><dd id="sDate"></dd>
+      <dt>Pick-up</dt><dd id="sPickup"></dd>
+    </dl>
+    <p class="hint">Bookmark or save this link to check your departure status anytime:<br><span id="sLink"></span></p>
+  </section>
+
+  <div class="msg" id="pageMsg" role="alert" hidden></div>
+</main>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const $ = id => document.getElementById(id);
+const db = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const fmtDate = iso => new Date(iso + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+function fail(msg) { $('pageMsg').textContent = msg; $('pageMsg').hidden = false; }
+
+const bookingId = new URLSearchParams(location.search).get('id');
+if (bookingId) showStatus(bookingId); else showForm();
+
+async function showStatus(id) {
+  const { data, error } = await db.rpc('booking_status', { p_id: id });
+  const b = data && data[0];
+  if (error || !b) return fail('Booking not found. Please check your link or contact us.');
+  const fixed = b.status === 'fixed';
+  $('sBadge').className = 'status ' + b.status;
+  $('sBadge').innerHTML = fixed
+    ? '✓ Departure confirmed<small>Your trip is a fixed departure. See you at pick-up!</small>'
+    : 'Enquiry received<small>Departure will be confirmed once payment is received.</small>';
+  $('sName').textContent = b.name;
+  $('sPackage').textContent = b.package;
+  $('sDate').textContent = fmtDate(b.travel_date);
+  $('sPickup').textContent = b.pickup;
+  $('sLink').textContent = location.href;
+  $('statusView').hidden = false;
+}
+
+async function showForm() {
+  $('bookForm').hidden = false;
+  $('fDate').min = today;
+  const { data, error } = await db.from('tour_packages').select('name, duration, dates').order('sort_order');
+  if (error) return fail('Could not load packages. Please try again later.');
+  const pkgs = data || [];
+  $('fPackage').replaceChildren(new Option('Select a package', ''),
+    ...pkgs.map((p, i) => new Option(p.name + (p.duration ? ' — ' + p.duration : ''), i)));
+
+  // packages with scheduled departure dates → pick from those; otherwise any date
+  $('fPackage').addEventListener('change', () => {
+    const p = pkgs[$('fPackage').value];
+    const dates = p ? String(p.dates || '').split(',').map(s => s.trim()).filter(d => ISO.test(d) && d >= today) : [];
+    $('fDateSel').hidden = !dates.length;
+    $('fDate').hidden = !!dates.length;
+    $('fDateSel').innerHTML = dates.map(d => '<option value="' + d + '">' + fmtDate(d) + '</option>').join('');
+  });
+
+  $('bookForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const p = pkgs[$('fPackage').value];
+    const travel_date = $('fDateSel').hidden ? $('fDate').value : $('fDateSel').value;
+    const row = {
+      id: crypto.randomUUID(),
+      name: $('fName').value.trim(),
+      contact: $('fContact').value.trim(),
+      package: p ? p.name : '',
+      travel_date,
+      pickup: $('fPickup').value.trim(),
+    };
+    const missing = !row.name || row.contact.length < 3 || !row.package || !ISO.test(travel_date) || !row.pickup;
+    if (missing) { $('formMsg').textContent = 'Please fill in every field.'; $('formMsg').hidden = false; return; }
+    $('fSubmit').disabled = true;
+    const { error } = await db.from('bookings').insert(row);
+    if (error) {
+      $('fSubmit').disabled = false;
+      $('formMsg').textContent = 'Could not send your enquiry. Please try again.';
+      $('formMsg').hidden = false;
+      return;
+    }
+    location.search = '?id=' + row.id;   // go to the guest's own status page
+  });
+}
+</script>
+</body>
+</html>

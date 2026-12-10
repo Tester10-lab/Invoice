@@ -503,6 +503,8 @@ button{font-family:inherit}
   font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;
   color:var(--muted);border-bottom:2px solid var(--teal-100);position:sticky;top:0;background:#fff;
 }
+.bk-row{grid-template-columns:1.2fr 92px 1.4fr 150px 260px}
+.bk-row .badge{white-space:nowrap}
 .hist-row .num{font-weight:700;color:var(--teal-900)}
 .hist-row .cust b{display:block}
 .hist-row .cust small{color:var(--muted)}
@@ -570,6 +572,9 @@ button{font-family:inherit}
     </button>
     <button type="button" class="btn icon-btn" id="btnPackages" title="Tour packages" aria-label="Tour packages">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+    </button>
+    <button type="button" class="btn icon-btn" id="btnBookings" title="Guest bookings" aria-label="Guest bookings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M9 16l2 2 4-4"/></svg>
     </button>
     <button type="button" class="btn icon-btn" id="btnSettings" title="Company settings — details, logo &amp; payment info" aria-label="Company settings">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
@@ -997,6 +1002,23 @@ button{font-family:inherit}
         <span>Invoice No.</span><span>Date</span><span>Customer</span><span>Total</span><span>Status</span><span style="text-align:right">Actions</span>
       </div>
       <div id="historyList"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== BOOKINGS MODAL (guest form: book.html) ===================== -->
+<div class="modal-overlay" id="bookingsModal" role="dialog" aria-modal="true" aria-labelledby="bookingsTitle">
+  <div class="modal">
+    <div class="modal-head">
+      <h2 id="bookingsTitle">Guest Bookings</h2>
+      <button type="button" class="file-btn" id="btnCopyFormLink" style="width:auto">Copy guest form link</button>
+      <button type="button" class="modal-close" id="bookingsClose" aria-label="Close bookings">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="hist-row bk-row head" aria-hidden="true">
+        <span>Guest</span><span>Travel date</span><span>Package / Pick-up</span><span>Status</span><span style="text-align:right">Actions</span>
+      </div>
+      <div id="bookingsList"></div>
     </div>
   </div>
 </div>
@@ -1906,6 +1928,74 @@ function addPackageToInvoice(pkg, occupancy) {
 }
 
 /* ============================================================
+   7c. GUEST BOOKINGS — guests fill book.html, staff see them here,
+       admin marks "fixed departure" after payment; guest sees it on their link.
+   ============================================================ */
+let bookings = [];
+const bookingLink = id => new URL('book.html' + (id ? '?id=' + id : ''), location.href).href;
+
+function copyText(text, msg) {
+  navigator.clipboard.writeText(text).then(() => toast(msg), () => prompt('Copy this link:', text));
+}
+
+async function openBookings() {
+  if (!cloudOn()) { toast('Sign in to see guest bookings.', 'warn'); return; }
+  $('bookingsModal').classList.add('open');
+  $('bookingsList').innerHTML = '<div class="hist-empty">Loading…</div>';
+  const { data, error } = await CLOUD.client.from('bookings').select('*').order('created_at', { ascending: false });
+  if (error) { $('bookingsList').innerHTML = '<div class="hist-empty">Could not load bookings — run the bookings part of supabase-setup.sql.</div>'; return; }
+  bookings = data || [];
+  renderBookings();
+}
+function closeBookings() { $('bookingsModal').classList.remove('open'); }
+
+function renderBookings() {
+  const admin = isAdmin();
+  $('bookingsList').innerHTML = bookings.length ? bookings.map(b => {
+    const fixed = b.status === 'fixed';
+    return '<div class="hist-row bk-row" data-id="' + esc(b.id) + '">' +
+      '<span class="cust"><b>' + esc(b.name) + '</b><small>' + esc(b.contact) + '</small></span>' +
+      '<span>' + fmtDate(b.travel_date) + '</span>' +
+      '<span class="cust"><b>' + esc(b.package) + '</b><small>Pick-up: ' + esc(b.pickup) + '</small></span>' +
+      '<span><span class="badge ' + (fixed ? 'st-paid' : 'st-partial') + '">' + (fixed ? 'Fixed departure' : 'Enquiry') + '</span></span>' +
+      '<span class="hist-actions">' +
+        '<button type="button" class="mini-btn" data-act="link">Copy guest link</button>' +
+        '<button type="button" class="mini-btn" data-act="invoice">Invoice</button>' +
+        (admin ? '<button type="button" class="mini-btn' + (fixed ? '' : ' add') + '" data-act="toggle">' +
+          (fixed ? 'Undo fixed' : 'Mark fixed') + '</button>' : '') +
+      '</span></div>';
+  }).join('') : '<div class="hist-empty">No bookings yet — click “Copy guest form link” and send it to your guests.</div>';
+}
+
+async function handleBookingAction(id, act) {
+  const b = bookings.find(x => x.id === id);
+  if (!b) return;
+  if (act === 'link') {
+    copyText(bookingLink(id), 'Status link copied — send it to ' + b.name + '.');
+  } else if (act === 'invoice') {
+    if (dirty && !confirm('Start a new invoice for this booking? Unsaved changes will be lost.')) return;
+    state = newInvoiceState(false);
+    state.customer.name = b.name;
+    state.customer[b.contact.includes('@') ? 'email' : 'phone'] = b.contact;
+    state.trip.package = b.package;
+    state.trip.start = b.travel_date;
+    dirty = true;
+    fillForm(); renderPreview();
+    closeBookings();
+    toast('Invoice started for ' + b.name + ' — add the package line and save.');
+  } else if (act === 'toggle') {
+    if (!isAdmin()) { toast('Admin only: Confirm departures.', 'warn'); return; }
+    const status = b.status === 'fixed' ? 'enquiry' : 'fixed';
+    if (status === 'fixed' && !confirm('Payment received? Mark ' + b.name + '’s trip as a fixed departure?')) return;
+    const { error } = await CLOUD.client.from('bookings').update({ status }).eq('id', id);
+    if (error) { toast('Could not update booking.', 'warn'); return; }
+    b.status = status;
+    renderBookings();
+    toast(status === 'fixed' ? 'Fixed departure confirmed — the guest sees it on their link.' : 'Reverted to enquiry.');
+  }
+}
+
+/* ============================================================
    8. EXPORT PNG / JSON BACKUP
    ============================================================ */
 /* PNG export uses no libraries: the invoice markup is cloned into an
@@ -2617,6 +2707,17 @@ function bindEvents() {
     if (row) handleHistoryAction(row.dataset.id, btn.dataset.act);
   });
 
+  /* guest bookings */
+  $('btnBookings').addEventListener('click', openBookings);
+  $('bookingsClose').addEventListener('click', closeBookings);
+  $('bookingsModal').addEventListener('click', e => { if (e.target === $('bookingsModal')) closeBookings(); });
+  $('btnCopyFormLink').addEventListener('click', () => copyText(bookingLink(), 'Guest form link copied — send it to your guest.'));
+  $('bookingsList').addEventListener('click', e => {
+    const btn = e.target.closest('[data-act]');
+    const row = btn && btn.closest('.hist-row');
+    if (row) handleBookingAction(row.dataset.id, btn.dataset.act);
+  });
+
   /* packages catalog */
   $('btnPackages').addEventListener('click', () => {
     $('pkgEditor').classList.remove('open');
@@ -2703,6 +2804,7 @@ function bindEvents() {
     if (e.key !== 'Escape') return;
     if ($('historyModal').classList.contains('open')) closeHistory();
     if ($('packagesModal').classList.contains('open')) closePackages();
+    if ($('bookingsModal').classList.contains('open')) closeBookings();
     if ($('settingsModal').classList.contains('open')) closeSettings();
     if ($('loginModal').classList.contains('open')) closeLogin();
     closeTbMenu();

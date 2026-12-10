@@ -57,3 +57,10 @@ window.SUPABASE_ANON_KEY = 'eyJhbGciOi...';
 - Changing a staff password: Supabase → Authentication → Users → select user.
 - The JSON **Export** button always works as a manual backup of what's on the device.
 - Costs: Supabase free tier and Vercel free tier (Hobby) are sufficient for a small office.
+
+## Guest booking form
+
+1. In Supabase SQL Editor, run the **Guest booking form** block at the end of `supabase-setup.sql` (safe to re-run the whole file).
+2. In the app, click the **calendar ✓** toolbar button → **Copy guest form link** and send it to the guest (WhatsApp, email…).
+3. The guest fills name, contact, package, travel date and pick-up location, and lands on their own status page — they should bookmark it.
+4. After payment, the admin opens **Guest Bookings** → **Mark fixed**. The guest's link now shows **Departure confirmed**. Staff can use **Copy guest link** to resend it, and **Invoice** to start an invoice from the booking.

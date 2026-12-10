@@ -117,3 +117,54 @@ create policy "admin_deletions_all" on public.invoice_deletions
 -- optional helper: invoices by year (for future reporting)
 create index if not exists invoices_number_idx on public.invoices (number);
 create index if not exists invoices_date_idx   on public.invoices (invoice_date);
+
+-- ============================================================
+-- Guest booking form (book.html) — run this block too.
+-- Guests (no login) can submit an enquiry and read ONLY their own booking
+-- via its secret link (book.html?id=<uuid>). Staff see all bookings;
+-- admin marks a booking as a fixed departure after payment.
+-- ============================================================
+create table if not exists public.bookings (
+  id          uuid primary key default gen_random_uuid(),
+  name        text not null check (length(name) between 1 and 120),
+  contact     text not null check (length(contact) between 3 and 120),
+  package     text not null check (length(package) between 1 and 200),
+  travel_date date not null,
+  pickup      text not null check (length(pickup) between 1 and 200),
+  status      text not null default 'enquiry' check (status in ('enquiry', 'fixed')),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+drop trigger if exists bookings_touch on public.bookings;
+create trigger bookings_touch before update on public.bookings
+  for each row execute function public.touch_updated_at();
+
+alter table public.bookings enable row level security;
+drop policy if exists "guest_insert_booking" on public.bookings;
+drop policy if exists "staff_read_bookings"  on public.bookings;
+drop policy if exists "admin_all_bookings"   on public.bookings;
+
+-- anyone can submit, but only as a new enquiry (cannot self-confirm)
+create policy "guest_insert_booking" on public.bookings
+  for insert to anon, authenticated with check (status = 'enquiry');
+create policy "staff_read_bookings" on public.bookings
+  for select to authenticated using (true);
+create policy "admin_all_bookings" on public.bookings
+  for all to authenticated
+  using (auth.jwt() ->> 'email' IN ('admin@lalitpurholidays.com'))
+  with check (auth.jwt() ->> 'email' IN ('admin@lalitpurholidays.com'));
+
+-- guests look up ONE booking by its unguessable id (no listing, no contact shown)
+create or replace function public.booking_status(p_id uuid)
+returns table (name text, package text, travel_date date, pickup text, status text)
+language sql stable security definer set search_path = public as $$
+  select b.name, b.package, b.travel_date, b.pickup, b.status
+  from public.bookings b where b.id = p_id
+$$;
+grant execute on function public.booking_status(uuid) to anon, authenticated;
+
+-- the guest form lists packages, so the public may read the catalog
+drop policy if exists "public_packages_read" on public.tour_packages;
+create policy "public_packages_read" on public.tour_packages
+  for select to anon using (true);
