@@ -48,9 +48,10 @@ A no-build web app, deployed on Vercel, backed by Supabase.
   `/book`, which fights the `/b` rewrite and loops.
 - `public.invoices_legacy_v1` and `invoice_deletions_legacy_v1` are an older
   app's tables, kept for data recovery. Do not read, write or drop them.
-- Duplicate event handlers have shipped twice (New invoice, packages button at
-  `index.html:2957` and `3060`). Grep for an existing `addEventListener` on an
-  element before adding one.
+- Duplicate event handlers have shipped twice (New invoice; the Packages
+  button, where a second admin-only handler told staff "Admin only" while
+  the first still opened the catalog — removed). Grep for an existing
+  `addEventListener` on an element before adding one.
 - Invoice terms and the Booking/Cancellation policies both print. Keep payment
   and refund wording in the policies only, or invoices contradict themselves.
 

@@ -2967,12 +2967,6 @@ function bindEvents() {
     if (!state.savedAt) { toast('Save the invoice first before exporting PDF.', 'warn'); return; }
     exportPDF();
   });
-  $('btnPackages').addEventListener('click', () => {
-    if (!isAdmin()) { toast('Admin only: Manage packages.', 'warn'); return; }
-    $('pkgEditor').classList.remove('open');
-    renderPackages();
-    $('packagesModal').classList.add('open');
-  });
 
   /* The browser's print header/footer prints the page TITLE and date.
      Show the invoice identity there instead of the truncated app name.
