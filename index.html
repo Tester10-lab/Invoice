@@ -543,6 +543,13 @@ body[data-view="departures"] .inv-only{display:none !important}
 .dep-head h2{font-size:20px;color:var(--teal-900)}
 .dep-count{font-size:12.5px;color:var(--muted)}
 .dep-actions{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.dep-filters{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.dep-filters[hidden]{display:none}
+.dep-filters input,.dep-filters select{
+  padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;color:var(--ink);background:#fff;
+}
+.dep-filters input{flex:1 1 280px;min-width:0}
+.dep-filters input:focus,.dep-filters select:focus{border-color:var(--teal);outline:2px solid var(--teal-100);outline-offset:0}
 .dep-day,.dep-empty{
   background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
   box-shadow:var(--shadow);margin-bottom:16px;
@@ -708,6 +715,20 @@ body[data-view="departures"] .inv-only{display:none !important}
       <button type="button" class="mini-btn" id="btnRefreshBookings">Refresh</button>
       <button type="button" class="file-btn" id="btnCopyFormLink">Copy guest form link</button>
     </div>
+  </div>
+  <div class="dep-filters" id="depFilters" role="search" hidden>
+    <input type="search" id="depSearch" placeholder="Search name, contact, package, pick-up…" aria-label="Search bookings">
+    <select id="depStatus" aria-label="Filter by status">
+      <option value="">All statuses</option>
+      <option value="enquiry">Enquiry</option>
+      <option value="fixed">Fixed</option>
+    </select>
+    <select id="depPayment" aria-label="Filter by payment">
+      <option value="">All payments</option>
+      <option value="unpaid">Unpaid</option>
+      <option value="partial">Part paid</option>
+      <option value="paid">Paid</option>
+    </select>
   </div>
   <div id="bookingsList"></div>
 </main>
@@ -2059,9 +2080,10 @@ function fmtDay(iso) {
 function bookingMoney(b) {
   const total = round2(parseNum(b.amount)), paid = round2(parseNum(b.paid));
   const due = round2(total - paid);
-  return { total, paid, due,
-    cls:   total > 0 && due <= 0 ? 'st-paid' : paid > 0 ? 'st-partial' : 'st-unpaid',
-    label: total > 0 && due <= 0 ? 'Paid'   : paid > 0 ? 'Part paid'  : 'Unpaid' };
+  const key = total > 0 && due <= 0 ? 'paid' : paid > 0 ? 'partial' : 'unpaid';   // = payment filter values
+  return { total, paid, due, key,
+    cls:   { paid: 'st-paid', partial: 'st-partial', unpaid: 'st-unpaid' }[key],
+    label: { paid: 'Paid',    partial: 'Part paid',  unpaid: 'Unpaid' }[key] };
 }
 
 const BK_HEAD = '<div class="hist-row bk-row head" aria-hidden="true">' +
@@ -2122,8 +2144,16 @@ function renderBookings() {
   else if (!bookings.length) html = note('No bookings yet \u2014 click \u201cCopy guest form link\u201d and send it to your guests.');
   else {
     const admin = isAdmin(), today = todayISO();
-    const rows = bookings.slice()
+    const q = $('depSearch').value.trim().toLowerCase();
+    const status = $('depStatus').value, payment = $('depPayment').value;
+    const rows = bookings.filter(b =>
+        (!status || b.status === status) &&
+        (!payment || bookingMoney(b).key === payment) &&
+        (!q || [b.name, b.contact, b.package, b.pickup].some(x => String(x || '').toLowerCase().includes(q))))
       .sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));  // first booked first
+    const filtered = !!(q || status || payment);
+    count = (filtered ? rows.length + ' of ' : '') + bookings.length + (bookings.length === 1 ? ' booking' : ' bookings');
+    // every date block (and its totals) is built from the filtered rows only
     const byDate = new Map();
     rows.forEach(b => {
       const k = b.travel_date || '';
@@ -2134,10 +2164,12 @@ function renderBookings() {
     const block = d => dayBlock(d, byDate.get(d), admin);
     const upcoming = dates.filter(d => d >= today).sort().map(block).join('');
     const past = dates.filter(d => d < today).sort().reverse().map(block).join('');
-    html = upcoming + (past ? '<h2 class="dep-past">Past departures</h2>' + past : '');
-    count = rows.length + (rows.length === 1 ? ' booking' : ' bookings');
+    html = upcoming + (past ? '<h2 class="dep-past">Past departures</h2>' + past : '') ||
+      note('No bookings match your search or filters.<br>' +
+        '<button type="button" class="mini-btn" data-act="clearfilters">Clear search and filters</button>');
   }
   $('depCount').textContent = count;
+  $('depFilters').hidden = !count;               // only once there are bookings to filter
 
   /* a re-render (after a save or a refresh) must not throw away the money
      field being typed in: keep its focus and its not-yet-saved text */
@@ -2952,6 +2984,9 @@ function bindEvents() {
   });
   $('btnCopyFormLink').addEventListener('click', () => copyText(bookingLink(), 'Guest form link copied — send it to your guest.'));
   $('btnRefreshBookings').addEventListener('click', loadBookings);
+  $('depSearch').addEventListener('input', renderBookings);
+  $('depStatus').addEventListener('change', renderBookings);
+  $('depPayment').addEventListener('change', renderBookings);
   /* save a money field when focus leaves it (Tab, click away, Enter).
      focusout rather than change: a re-render can restore typed text into
      a fresh input, which would never fire change */
@@ -2967,6 +3002,10 @@ function bindEvents() {
     const btn = e.target.closest('[data-act]');
     if (!btn) return;
     if (btn.dataset.act === 'signin') { openLogin(); return; }
+    if (btn.dataset.act === 'clearfilters') {
+      $('depSearch').value = ''; $('depStatus').value = ''; $('depPayment').value = '';
+      renderBookings(); return;
+    }
     const row = btn.closest('.bk-row');
     if (row) handleBookingAction(row.dataset.id, btn.dataset.act);
   });
