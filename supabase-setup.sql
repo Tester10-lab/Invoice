@@ -229,9 +229,8 @@ drop policy if exists "guest_insert_booking" on public.bookings;
 drop policy if exists "staff_read_bookings"  on public.bookings;
 drop policy if exists "admin_all_bookings"   on public.bookings;
 
--- anyone can submit, but only as a new enquiry (cannot self-confirm)
-create policy "guest_insert_booking" on public.bookings
-  for insert to anon, authenticated with check (status = 'enquiry');
+-- anyone can submit: policy "guest_insert_booking" is created below, once
+-- the amount/paid columns exist (a new booking must start unpaid).
 create policy "staff_read_bookings" on public.bookings
   for select to authenticated using (true);
 create policy "admin_all_bookings" on public.bookings
@@ -259,6 +258,14 @@ alter table public.bookings
 alter table public.bookings
   add constraint bookings_amounts_sane
   check (amount >= 0 and paid >= 0 and paid <= amount);
+
+-- Anyone (guest form) can submit, but only as a new, unpaid enquiry:
+-- they cannot self-confirm, and cannot arrive already marked as paid.
+-- Money is recorded by staff through booking_set_payment() below.
+drop policy if exists "guest_insert_booking" on public.bookings;
+create policy "guest_insert_booking" on public.bookings
+  for insert to anon, authenticated
+  with check (status = 'enquiry' and amount = 0 and paid = 0);
 
 create index if not exists bookings_travel_date_idx on public.bookings (travel_date);
 
