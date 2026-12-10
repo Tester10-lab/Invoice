@@ -1,5 +1,7 @@
 -- ============================================================
--- Lalitpur Holidays — invoicing schema (run ONCE in Supabase SQL Editor)
+-- Lalitpur Holidays — invoicing schema (Supabase SQL Editor).
+-- Safe to run top to bottom as often as needed: every step is
+-- "if not exists", "or replace", or dropped first.
 -- ============================================================
 -- Tables:
 --   invoices          one row per invoice; key fields as real columns for
@@ -126,6 +128,15 @@ drop policy if exists "admin_all"      on public.company_settings;
 drop policy if exists "admin_all"      on public.invoices;
 drop policy if exists "admin_all"      on public.tour_packages;
 drop policy if exists "admin_all"      on public.invoice_deletions;
+-- the current names too, so this file can be run again on top of itself
+drop policy if exists "staff_company_read"   on public.company_settings;
+drop policy if exists "staff_invoices_read"  on public.invoices;
+drop policy if exists "staff_packages_read"  on public.tour_packages;
+drop policy if exists "staff_deletions_read" on public.invoice_deletions;
+drop policy if exists "admin_company_all"    on public.company_settings;
+drop policy if exists "admin_invoices_all"   on public.invoices;
+drop policy if exists "admin_packages_all"   on public.tour_packages;
+drop policy if exists "admin_deletions_all"  on public.invoice_deletions;
 
 -- STAFF: Read-only access to everything
 create policy "staff_company_read"  on public.company_settings
