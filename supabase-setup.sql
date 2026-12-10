@@ -43,6 +43,34 @@ create table if not exists public.invoice_deletions (
   deleted_at timestamptz not null default now()
 );
 
+-- ------------------------------------------------------------
+-- Reconcile older installs. If these tables were created by an earlier
+-- version, `create table if not exists` above left them untouched, so a
+-- column the app writes may be missing. Added nullable (or with a default),
+-- so existing rows survive untouched.
+-- ------------------------------------------------------------
+alter table public.invoices add column if not exists number        text;
+alter table public.invoices add column if not exists customer_name text;
+alter table public.invoices add column if not exists invoice_date  date;
+alter table public.invoices add column if not exists total         numeric;
+alter table public.invoices add column if not exists status        text;
+alter table public.invoices add column if not exists currency      text;
+alter table public.invoices add column if not exists saved_at      timestamptz;
+alter table public.invoices add column if not exists data          jsonb;
+alter table public.invoices add column if not exists updated_at    timestamptz not null default now();
+
+alter table public.tour_packages add column if not exists name         text;
+alter table public.tour_packages add column if not exists duration     text;
+alter table public.tour_packages add column if not exists price        numeric not null default 0;
+alter table public.tour_packages add column if not exists couple_extra numeric not null default 0;
+alter table public.tour_packages add column if not exists dates        text;
+alter table public.tour_packages add column if not exists sort_order   int not null default 0;
+alter table public.tour_packages add column if not exists updated_at   timestamptz not null default now();
+
+alter table public.company_settings  add column if not exists data       jsonb;
+alter table public.company_settings  add column if not exists updated_at timestamptz not null default now();
+alter table public.invoice_deletions add column if not exists deleted_at timestamptz not null default now();
+
 -- keep updated_at accurate on every update
 create or replace function public.touch_updated_at() returns trigger as $$
 begin
