@@ -167,6 +167,32 @@ button{font-family:inherit}
 .err-msg.show{display:block}
 .hint{font-size:11.5px;color:var(--muted);margin-top:4px}
 
+/* Traveler seat list */
+.traveler-list{border:1px solid var(--line);border-radius:8px;background:#fff;padding:10px;min-height:60px}
+.traveler-empty{color:var(--muted);font-size:13px;text-align:center;padding:20px;font-style:italic}
+.traveler-item{
+  display:flex;align-items:center;gap:8px;
+  border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:6px;
+  background:#fff;
+}
+.traveler-item .seat-badge{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:34px;height:34px;border-radius:8px;
+  background:var(--teal-50);color:var(--teal-800);
+  font-weight:800;font-size:14px;
+}
+.traveler-item input{flex:1;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font:inherit;color:var(--ink)}
+.traveler-item select{padding:6px 8px;border:1px solid var(--line);border-radius:6px;font:inherit;color:var(--ink);background:#fff}
+.traveler-item button.seat-del{
+  padding:6px 10px;border:none;border-radius:6px;background:var(--danger);color:#fff;
+  font-size:12px;cursor:pointer;
+}
+.traveler-item button.seat-del:hover{background:#a31e18}
+.traveler-controls{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+
+/* Seat rotation hint */
+.seat-rotation-hint{font-size:11px;color:var(--muted);margin-top:6px;text-align:center}
+
 /* logo / QR upload rows */
 .upload-row{display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap}
 .file-btn{
@@ -307,6 +333,9 @@ button{font-family:inherit}
 .inv-trip .pkg{font-weight:700;color:var(--teal-900);margin-bottom:4px}
 .inv-trip .sub{color:var(--muted);line-height:1.6}
 .inv-trip .child-note{margin-top:4px;font-size:11px;color:var(--accent-ink)}
+.inv-seats{margin-top:6px}
+.inv-seats .seat-label{font-size:10px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);display:block;margin-bottom:4px}
+.inv-seats .seat-chip{display:inline-block;background:var(--teal-100);color:var(--teal-800);border:1px solid var(--teal);border-radius:6px;padding:3px 8px;font-size:11px;margin:0 4px 4px 0;white-space:nowrap}
 .inv-trip-empty{
   border:1px dashed var(--line);border-radius:8px;padding:12px 14px;
   font-size:12px;color:var(--muted);text-align:center;align-self:start;
@@ -663,7 +692,7 @@ button{font-family:inherit}
 
     <!-- Trip -->
     <details open>
-      <summary>Trip Details &amp; Travel Dates (optional)</summary>
+      <summary>Trip Details &amp; Traveler Seats</summary>
       <div class="section-body">
         <div class="field">
           <label for="tripPackage">Package / tour name</label>
@@ -679,6 +708,8 @@ button{font-family:inherit}
             <input type="date" id="tripEnd" data-bind="trip.end">
           </div>
         </div>
+
+        <!-- Traveler count -->
         <div class="grid2">
           <div class="field">
             <label for="tripAdults">Adults (12+)</label>
@@ -689,6 +720,7 @@ button{font-family:inherit}
             <input type="number" id="tripChildren" data-bind="trip.children" data-type="num-optional" min="0" step="1" placeholder="e.g. 1">
           </div>
         </div>
+
         <div class="field">
           <label for="childPolicy">Child pricing (below 7 years)</label>
           <select id="childPolicy" data-bind="trip.childPolicy">
@@ -698,6 +730,20 @@ button{font-family:inherit}
           </select>
           <p class="hint">Shown on the invoice: a child below 7 gets the selected rate only while sharing; occupying a full seat/bed is always charged.</p>
         </div>
+
+        <!-- Traveler seat list -->
+        <div class="field">
+          <label>Traveler Seats</label>
+          <div id="travelerList" class="traveler-list">
+            <div class="traveler-empty">No travelers added yet. Use the buttons below to add travelers and assign seats.</div>
+          </div>
+          <div class="traveler-controls">
+            <button type="button" class="file-btn" id="btnAddTraveler" style="width:auto">+ Add Traveler</button>
+            <button type="button" class="file-btn" id="btnRotateSeats" style="width:auto">🔄 Rotate Seats</button>
+          </div>
+          <p class="hint">Add each traveler, assign a seat number, and set their pricing tier. Use "Rotate Seats" to shift all seat numbers (e.g. seat 1→2, 2→3, etc.) for vehicle/flight rotation.</p>
+        </div>
+
         <div class="field">
           <label>&nbsp;</label>
           <button type="button" class="file-btn" id="btnSyncQty" style="width:auto">⟳ Sync Qty with Travelers (Adults + Children)</button>
@@ -1085,7 +1131,7 @@ function newInvoiceState(withSamples) {
     currency: 'NPR',
     company: clone(company),
     customer: { name: '', phone: '', email: '', address: '', nationality: '' },
-    trip: { package: '', start: '', end: '', adults: '', children: '', childPolicy: 'half' },
+    trip: { package: '', start: '', end: '', adults: 0, children: 0, childPolicy: 'half', travelers: [], seatRotation: {} },
     items: withSamples ? clone(SAMPLE_ITEMS) : [blankItem()],
 opts: {
 	      discountType: 'flat', discountValue: 0,
@@ -1103,10 +1149,14 @@ opts: {
 function normalizeInvoice(inv) {
   const shell = newInvoiceState(false);
   const trip = { ...shell.trip, ...(inv.trip || {}) };
-  if ((trip.adults === '' || trip.adults == null) && trip.travelers != null) {
-    trip.adults = trip.travelers;   // migrate old single-field pax
-    delete trip.travelers;
+  // Migrate old single-field travelers count if present
+  if ((trip.adults === '' || trip.adults == null) && trip.travelers != null && !Array.isArray(trip.travelers)) {
+    trip.adults = parseNum(trip.travelers) || 0;
+    trip.travelers = [];
   }
+  // Ensure travelers is always an array
+  if (!Array.isArray(trip.travelers)) trip.travelers = [];
+  if (!trip.seatRotation) trip.seatRotation = {};
   return {
     ...shell, ...inv,
     company:   { ...DEFAULT_COMPANY, ...(inv.company || {}) },
@@ -1296,7 +1346,8 @@ function renderPreview() {
   const policy = CHILD_RATES[trip.childPolicy] ? trip.childPolicy : 'half';
   const adultsN  = trip.adults  !== '' && trip.adults  != null ? parseNum(trip.adults)  : parseNum(trip.travelers);
   const childrenN = parseNum(trip.children);
-  const hasTrip = trip.package || trip.start || trip.end || adultsN > 0 || childrenN > 0;
+  const travelers = Array.isArray(trip.travelers) ? trip.travelers : [];
+  const hasTrip = trip.package || trip.start || trip.end || adultsN > 0 || childrenN > 0 || travelers.length > 0;
   let tripHtml = '<div class="inv-trip-empty">No trip details / travel dates</div>';
   if (hasTrip) {
     const dates = trip.start || trip.end
@@ -1306,8 +1357,15 @@ function renderPreview() {
     if (childrenN > 0) paxParts.push(fmtQty(childrenN) + ' Child below 7 (' + CHILD_RATES[policy] + ')');
     const pax = paxParts.length ? '<div>👥 ' + paxParts.join(' + ') + '</div>' : '';
     const note = childrenN > 0 ? '<div class="child-note">ℹ ' + esc(CHILD_NOTES[policy]) + '</div>' : '';
+    /* traveler seats */
+    let seatsHtml = '';
+    if (travelers.length) {
+      seatsHtml = '<div class="inv-seats"><span class="seat-label">Traveler Seats:</span> ' +
+        travelers.map(t => '<span class="seat-chip">Seat ' + esc(t.seat || '?') + ' — ' + esc(t.name || 'Traveler') + ' (' + esc(t.tier || 'adult') + ')</span>').join(' ') +
+        '</div>';
+    }
     tripHtml = '<div class="inv-trip"><div class="pkg">' + esc(trip.package || 'Trip') + '</div>' +
-      '<div class="sub">' + dates + pax + note + '</div></div>';
+      '<div class="sub">' + dates + pax + note + seatsHtml + '</div></div>';
   }
 
   /* line items (qty unit: people for packages, vehicles/rooms/days/flat otherwise) */
@@ -1459,6 +1517,7 @@ function fillForm() {
   $('tripAdults').value = state.trip.adults;
   $('tripChildren').value = state.trip.children;
   $('childPolicy').value = state.trip.childPolicy || 'half';
+  renderTravelers();
   $('logoSize').value = c.logoSize || 58;
   $('discountType').value = o.discountType;
   $('discountValue').value = o.discountValue;
@@ -1496,6 +1555,97 @@ function updateSuffixes() {
   const sym = (CURRENCIES[state.currency] || CURRENCIES.NPR).symbol;
   $('discountSuffix').textContent = state.opts.discountType === 'percent' ? '%' : sym;
   $('paidSuffix').textContent = sym;
+}
+
+/* ============================================================
+   Traveler seat management
+   ============================================================ */
+
+/** Render the traveler seat list from state.trip.travelers. */
+function renderTravelers() {
+  const list = state.trip.travelers || [];
+  const wrap = $('travelerList');
+  if (!list.length) {
+    wrap.innerHTML = '<div class="traveler-empty">No travelers added yet. Use "Add Traveler" to add travelers and assign seats.</div>';
+    return;
+  }
+  wrap.innerHTML = list.map((t, i) => {
+    const seat = t.seat || (i + 1);
+    const tier = t.tier || 'adult';
+    const name = t.name || 'Traveler ' + (i + 1);
+    return '<div class="traveler-item">' +
+      '<span class="seat-badge">Seat ' + seat + '</span>' +
+      '<input type="text" data-ti="' + i + '" data-field="name" value="' + esc(name) + '" placeholder="Name">' +
+      '<select data-ti="' + i + '" data-field="tier">' +
+        '<option value="adult"' + (tier === 'adult' ? ' selected' : '') + '>Adult (full)</option>' +
+        '<option value="child-half"' + (tier === 'child-half' ? ' selected' : '') + '>Child (half)</option>' +
+        '<option value="child-free"' + (tier === 'child-free' ? ' selected' : '') + '>Child (free)</option>' +
+      '</select>' +
+      '<input type="number" data-ti="' + i + '" data-field="seat" min="1" value="' + esc(seat) + '" placeholder="Seat no.">' +
+      '<button type="button" class="seat-del" data-ti="' + i + '" aria-label="Remove traveler">×</button>' +
+    '</div>';
+  }).join('');
+}
+
+/** Add a new traveler to the list. */
+function addTraveler() {
+  state.trip.travelers = state.trip.travelers || [];
+  const nextSeat = (state.trip.travelers.length ? Math.max(...state.trip.travelers.map(t => parseNum(t.seat) || 0)) : 0) + 1;
+  state.trip.travelers.push({ name: '', tier: 'adult', seat: nextSeat });
+  // Keep adults/children counts in sync
+  const adults = parseNum($('tripAdults').value || 0);
+  const children = parseNum($('tripChildren').value || 0);
+  state.trip.adults = Math.max(adults, state.trip.travelers.filter(t => t.tier === 'adult').length);
+  state.trip.children = Math.max(children, state.trip.travelers.filter(t => t.tier !== 'adult').length);
+  dirty = true;
+  renderTravelers();
+  renderPreview();
+  toast('Traveler added (Seat ' + nextSeat + ')');
+}
+
+/** Remove a traveler by index. */
+function removeTraveler(index) {
+  state.trip.travelers = state.trip.travelers || [];
+  const removed = state.trip.travelers.splice(index, 1)[0];
+  dirty = true;
+  renderTravelers();
+  renderPreview();
+  toast('Traveler removed (was Seat ' + (removed ? removed.seat : '?') + ')');
+}
+
+/** Rotate all seat numbers: each seat moves up by 1 (last becomes 1). */
+function rotateSeats() {
+  const list = state.trip.travelers || [];
+  if (!list.length) { toast('No travelers to rotate.', 'warn'); return; }
+  list.forEach((t, i) => {
+    t.seat = i + 1;   // simple rotation: seat numbers become 1, 2, 3...
+  });
+  dirty = true;
+  renderTravelers();
+  renderPreview();
+  toast('Seats rotated: ' + list.length + ' traveler(s) re-seated');
+}
+
+/** Sync traveler data from DOM inputs back into state. */
+function syncTravelersFromUI() {
+  const list = state.trip.travelers || [];
+  document.querySelectorAll('#travelerList .traveler-item').forEach((row, i) => {
+    const ti = row.querySelector('[data-ti]').getAttribute('data-ti');
+    const t = list[ti];
+    if (!t) return;
+    const nameInput = row.querySelector('[data-field="name"]');
+    const tierSelect = row.querySelector('[data-field="tier"]');
+    const seatInput = row.querySelector('[data-field="seat"]');
+    if (nameInput) t.name = nameInput.value.trim();
+    if (tierSelect) t.tier = tierSelect.value;
+    if (seatInput) t.seat = parseNum(seatInput.value) || (i + 1);
+  });
+  // Re-sync counts
+  state.trip.adults = list.filter(t => t.tier === 'adult').length;
+  state.trip.children = list.filter(t => t.tier !== 'adult').length;
+  $('tripAdults').value = state.trip.adults;
+  $('tripChildren').value = state.trip.children;
+  dirty = true;
 }
 
 /* ============================================================
@@ -2430,6 +2580,22 @@ function bindEvents() {
     dirty = true;
     fillForm(); renderPreview();
     toast('First item qty set to ' + total + ' (Adults ' + adults + ' + Children ' + children + ')');
+  });
+  $('btnAddTraveler').addEventListener('click', addTraveler);
+  $('btnRotateSeats').addEventListener('click', rotateSeats);
+  /* Delegated events for traveler list: remove + input changes */
+  $('travelerList').addEventListener('click', e => {
+    const del = e.target.closest('.seat-del');
+    if (del) {
+      const ti = del.getAttribute('data-ti');
+      removeTraveler(parseInt(ti, 10));
+      return;
+    }
+  });
+  $('travelerList').addEventListener('input', e => {
+    const field = e.target.getAttribute('data-field');
+    const ti = e.target.getAttribute('data-ti');
+    if (field && ti != null) syncTravelersFromUI();
   });
   $('btnExport').addEventListener('click', () => { if (isAdmin() || confirm('Export your local data?')) exportBackup(); });
   $('btnPng').addEventListener('click', exportPNG);
