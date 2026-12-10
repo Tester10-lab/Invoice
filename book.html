@@ -40,6 +40,10 @@ dt{color:var(--muted)} dd{margin:0;font-weight:600;min-width:0;overflow-wrap:any
 .phone-row input{flex:1;min-width:0}
 .opt{font-weight:400;color:var(--muted)}
 .field-msg{margin:6px 0 0;font-size:12.5px;color:var(--accent-ink)}
+.trip{margin:0 0 18px;padding:12px 14px;border-radius:10px;background:var(--teal-50);border:1px solid var(--line);text-align:center}
+.trip h2{margin:0;font-size:17px;line-height:1.35;color:var(--teal-900);overflow-wrap:anywhere}
+.trip p{margin:2px 0 0;font-size:13.5px;color:var(--muted)}
+.trip .when{color:var(--teal);font-weight:600}
 @media (max-width:420px){body{padding:12px}.card{padding:28px 20px}}
 </style>
 </head>
@@ -52,6 +56,13 @@ dt{color:var(--muted)} dd{margin:0;font-weight:600;min-width:0;overflow-wrap:any
   <form id="bookForm" hidden>
     <p class="sub">Fill in your details and we'll get back to you to confirm.</p>
     <div class="msg" id="formMsg" role="alert" hidden></div>
+    <p class="msg" id="linkMsg" hidden>That link is out of date — please pick your trip below.</p>
+    <!-- the trip a ?p= link was for: shown instead of the Package (and date) controls -->
+    <div class="trip" id="fTrip" hidden>
+      <h2 id="fTripName"></h2>
+      <p id="fTripMeta"></p>
+      <p class="when" id="fTripDate" hidden></p>
+    </div>
     <div class="field"><label for="fName">Full name</label>
       <input id="fName" required maxlength="120" autocomplete="name"></div>
     <div class="field"><label for="fPhone">Phone / WhatsApp</label>
@@ -224,6 +235,33 @@ async function showForm() {
     $('fDate').hidden = $('fDate').disabled = pick;
     $('fDateLabel').htmlFor = pick ? 'fDateSel' : 'fDate';
   });
+
+  /* A trip link, /b?p=<package id> or /b?p=<id>&d=YYYY-MM-DD, fixes the
+     package (and the date, if it is one of the package's future departures).
+     Anything that no longer matches gets the normal form and a note, so a
+     guest can always finish. Plain /b is unchanged. */
+  const q = new URLSearchParams(location.search);
+  const wantP = (q.get('p') || '').trim(), wantD = (q.get('d') || '').trim();
+  if (wantP || wantD) {
+    const i = pkgs.findIndex(p => p.id === wantP);
+    if (i >= 0) { $('fPackage').value = i; $('fPackage').dispatchEvent(new Event('change')); }
+    // the date select now lists exactly this package's departures from today on
+    const dateOk = !wantD || [...$('fDateSel').options].some(o => o.value && o.value === wantD);
+    if (i < 0 || !dateOk) $('linkMsg').hidden = false;    // the package stays picked if it matched
+    else {
+      const p = pkgs[i];
+      $('fTripName').textContent = p.name;
+      $('fTripMeta').textContent = [p.duration, Number(p.price) > 0 ? money(p.price) + ' per person' : ''].filter(Boolean).join(' · ');
+      $('fPackage').closest('.field').hidden = true;
+      if (wantD) {
+        $('fDateSel').value = wantD;
+        $('fTripDate').textContent = 'Departure: ' + fmtDate(wantD);
+        $('fTripDate').hidden = false;
+        $('fDateSel').closest('.field').hidden = true;
+      }
+      $('fTrip').hidden = false;
+    }
+  }
 
   // phone: checked as it is typed, so the browser stops a bad number at submit
   const phoneCheck = () => $('fPhone').setCustomValidity(
