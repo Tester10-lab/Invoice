@@ -118,8 +118,11 @@ grant execute on function public.is_admin() to authenticated;
 
 -- >>> PUT YOUR REAL ADMIN LOGIN HERE (the Supabase user you sign in as) <<<
 insert into public.admin_emails (email) values
-  ('maharjandiplon@gmail.com')
+  ('maharjandiplon@gmail.com'),
+  ('admin@lalitpurholidays.com')
 on conflict (email) do nothing;
+-- to retire an admin later:  delete from public.admin_emails where email = '...';
+--                            and remove it from window.ADMIN_EMAILS in config.js
 
 -- ADMIN: Full access (INSERT, UPDATE, DELETE) on everything
 create policy "admin_company_all" on public.company_settings
