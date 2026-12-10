@@ -238,14 +238,8 @@ create policy "admin_all_bookings" on public.bookings
   for all to authenticated
   using (public.is_admin()) with check (public.is_admin());
 
--- guests look up ONE booking by its unguessable id (no listing, no contact shown)
-create or replace function public.booking_status(p_id uuid)
-returns table (name text, package text, travel_date date, pickup text, status text)
-language sql stable security definer set search_path = public as $$
-  select b.name, b.package, b.travel_date, b.pickup, b.status
-  from public.bookings b where b.id = p_id
-$$;
-grant execute on function public.booking_status(uuid) to anon, authenticated;
+-- guests look up ONE booking by its unguessable id: booking_status(),
+-- defined once at the end of this file (after the pax column exists).
 
 -- the guest form lists packages, so the public may read the catalog
 drop policy if exists "public_packages_read" on public.tour_packages;
@@ -299,10 +293,25 @@ revoke execute on function public.booking_set_status(uuid, text)              fr
 grant  execute on function public.booking_set_payment(uuid, numeric, numeric) to authenticated;
 grant  execute on function public.booking_set_status(uuid, text)              to authenticated;
 
--- the guest's own status link stays read-only and shows no money
-create or replace function public.booking_status(p_id uuid)
-returns table (name text, package text, travel_date date, pickup text, status text)
+-- ============================================================
+-- Travellers per booking (PAX) — re-runnable.
+-- Existing bookings get pax = 1.
+-- ============================================================
+alter table public.bookings add column if not exists pax int not null default 1;
+alter table public.bookings
+  drop constraint if exists bookings_pax_range;
+alter table public.bookings
+  add constraint bookings_pax_range check (pax between 1 and 50);
+
+-- The guest's own status link (book.html?id=<uuid>): one booking by its
+-- unguessable id, read-only, no contact and no money.
+-- It returns a table, and `create or replace` cannot change the columns of
+-- an existing table-returning function, so drop it and create it again.
+drop function if exists public.booking_status(uuid);
+create function public.booking_status(p_id uuid)
+returns table (name text, package text, travel_date date, pickup text, status text, pax int)
 language sql stable security definer set search_path = public as $$
-  select b.name, b.package, b.travel_date, b.pickup, b.status
+  select b.name, b.package, b.travel_date, b.pickup, b.status, b.pax
   from public.bookings b where b.id = p_id
 $$;
+grant execute on function public.booking_status(uuid) to anon, authenticated;
