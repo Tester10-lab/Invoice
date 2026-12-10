@@ -993,11 +993,11 @@ body[data-view="departures"] .inv-only{display:none !important}
       <div class="pkg-editor" id="pkgEditor">
         <h3 id="pkgEditorTitle">New Package</h3>
         <input type="hidden" id="pkgEditId">
+        <div class="field">
+          <label for="pkgName">Package name</label>
+          <input type="text" id="pkgName" placeholder="e.g. Upper Mustang Trek">
+        </div>
         <div class="grid2">
-          <div class="field">
-            <label for="pkgName">Package name</label>
-            <input type="text" id="pkgName" placeholder="e.g. Upper Mustang Trek">
-          </div>
           <div class="field">
             <label for="pkgDuration">Duration</label>
             <input type="text" id="pkgDuration" placeholder="e.g. 4 Nights / 5 Days">
@@ -1009,6 +1009,10 @@ body[data-view="departures"] .inv-only{display:none !important}
           <div class="field">
             <label for="pkgCouple">Couple / private-room extra per person</label>
             <input type="number" id="pkgCouple" min="0" step="any" placeholder="e.g. 1500">
+          </div>
+          <div class="field">
+            <label for="pkgSingle">Single room extra (per person)</label>
+            <input type="number" id="pkgSingle" min="0" step="any" placeholder="e.g. 3000">
           </div>
         </div>
         <div class="field">
@@ -1236,13 +1240,13 @@ const SAMPLE_ITEMS = [
 
 /* seeded tour package catalog (user-editable; stored in localStorage) */
 const DEFAULT_PACKAGES = [
-  { id: 'pkg-um', name: 'Upper Mustang Trek', duration: '4 Nights / 5 Days', price: 15500, coupleExtra: 1500, dates: '2026-10-15, 2026-10-29, 2026-11-12' },
-  { id: 'pkg-mk', name: 'Muktinath Darshan Tour', duration: '3 Nights / 4 Days', price: 12500, coupleExtra: 1200, dates: '2026-10-10, 2026-10-24' },
-  { id: 'pkg-pk', name: 'Pokhara Highlights', duration: '2 Nights / 3 Days', price: 8500, coupleExtra: 1000, dates: '2026-10-08, 2026-10-22, 2026-11-05' },
-  { id: 'pkg-ch', name: 'Chitwan Jungle Safari', duration: '2 Nights / 3 Days', price: 11000, coupleExtra: 1200, dates: '2026-10-12, 2026-10-26' },
-  { id: 'pkg-ev', name: 'Everest View Trek', duration: '5 Nights / 6 Days', price: 24000, coupleExtra: 2000, dates: '2026-10-18, 2026-11-01' },
-  { id: 'pkg-kt', name: 'Kathmandu Heritage Walk', duration: '1 Night / 2 Days', price: 6500, coupleExtra: 800, dates: '2026-10-09, 2026-10-23' },
-];
+  { id: 'pkg-um', name: 'Upper Mustang Trek', duration: '4 Nights / 5 Days', price: 15500, coupleExtra: 1500, singleExtra: 0, dates: '2026-10-15, 2026-10-29, 2026-11-12' },
+  { id: 'pkg-mk', name: 'Muktinath Darshan Tour', duration: '3 Nights / 4 Days', price: 12500, coupleExtra: 1200, singleExtra: 0, dates: '2026-10-10, 2026-10-24' },
+  { id: 'pkg-pk', name: 'Pokhara Highlights', duration: '2 Nights / 3 Days', price: 8500, coupleExtra: 1000, singleExtra: 0, dates: '2026-10-08, 2026-10-22, 2026-11-05' },
+  { id: 'pkg-ch', name: 'Chitwan Jungle Safari', duration: '2 Nights / 3 Days', price: 11000, coupleExtra: 1200, singleExtra: 0, dates: '2026-10-12, 2026-10-26' },
+  { id: 'pkg-ev', name: 'Everest View Trek', duration: '5 Nights / 6 Days', price: 24000, coupleExtra: 2000, singleExtra: 0, dates: '2026-10-18, 2026-11-01' },
+  { id: 'pkg-kt', name: 'Kathmandu Heritage Walk', duration: '1 Night / 2 Days', price: 6500, coupleExtra: 800, singleExtra: 0, dates: '2026-10-09, 2026-10-23' },
+];   // singleExtra 0 = no single room offered until an admin sets a price
 
 /* ============================================================
    2. STATE
@@ -1987,8 +1991,9 @@ function renderPackages() {
     const dates = String(p.dates || '').split(',').map(s => s.trim()).filter(Boolean)
       .map(d => '<span class="pkg-date">' + esc(/^\d{4}-\d{2}-\d{2}$/.test(d) ? fmtDate(d) : d) + '</span>')
       .join('');
-    const hasCouple = parseNum(p.coupleExtra) > 0;
+    const hasCouple = parseNum(p.coupleExtra) > 0, hasSingle = parseNum(p.singleExtra) > 0;
     const couplePP = round2(parseNum(p.price) + parseNum(p.coupleExtra));
+    const singlePP = round2(parseNum(p.price) + parseNum(p.singleExtra));
     return '<div class="pkg-card">' +
       '<span class="pkg-dur">' + esc(p.duration || '—') + '</span>' +
       '<h3>' + esc(p.name) + '</h3>' +
@@ -1997,11 +2002,15 @@ function renderPackages() {
       (hasCouple
         ? '<div class="pkg-extra">Couple / private room: +' + formatMoney(p.coupleExtra) + ' per person</div>'
         : '') +
+      (hasSingle
+        ? '<div class="pkg-extra">Single room: +' + formatMoney(p.singleExtra) + ' per person</div>'
+        : '') +
       (dates ? '<div class="pkg-dates">' + dates + '</div>' : '') +
-      (hasCouple
+      (hasCouple || hasSingle
         ? '<select class="pkg-occ" data-occ="' + p.id + '" aria-label="Occupancy — ' + esc(p.name) + '">' +
           '<option value="sharing">Twin sharing — ' + formatMoney(p.price) + ' pp</option>' +
-          '<option value="couple">Couple / private room — ' + formatMoney(couplePP) + ' pp</option>' +
+          (hasCouple ? '<option value="couple">Couple / private room — ' + formatMoney(couplePP) + ' pp</option>' : '') +
+          (hasSingle ? '<option value="single">Single room — ' + formatMoney(singlePP) + ' pp</option>' : '') +
           '</select>'
         : '') +
       '<div class="pkg-actions">' +
@@ -2021,6 +2030,7 @@ function openPkgEditor(pkg) {
   $('pkgDuration').value = pkg ? pkg.duration : '';
   $('pkgPrice').value = pkg ? pkg.price : '';
   $('pkgCouple').value = pkg ? (pkg.coupleExtra || 0) : 0;
+  $('pkgSingle').value = pkg ? (pkg.singleExtra || 0) : 0;
   $('pkgDates').value = pkg ? pkg.dates : '';
   $('pkgEditor').classList.add('open');
   $('pkgName').focus();
@@ -2036,6 +2046,7 @@ function savePkgEditor() {
     duration: $('pkgDuration').value.trim(),
     price: Math.max(parseNum($('pkgPrice').value), 0),
     coupleExtra: Math.max(parseNum($('pkgCouple').value), 0),
+    singleExtra: Math.max(parseNum($('pkgSingle').value), 0),
     dates: $('pkgDates').value.trim(),
   };
   const i = list.findIndex(p => p.id === rec.id);
@@ -2050,14 +2061,15 @@ function savePkgEditor() {
 function closePackages() { $('packagesModal').classList.remove('open'); }
 
 /** Add a package as a per-person line item; qty defaults to travelers on the trip.
-    occupancy: 'sharing' (default) or 'couple' — adds the per-person couple extra. */
+    occupancy: 'sharing' (default), 'couple' or 'single' — adds that room's per-person extra. */
 function addPackageToInvoice(pkg, occupancy) {
-  const couple = occupancy === 'couple' && parseNum(pkg.coupleExtra) > 0;
-  const perPerson = round2(parseNum(pkg.price) + (couple ? parseNum(pkg.coupleExtra) : 0));
+  const extra = { couple: parseNum(pkg.coupleExtra), single: parseNum(pkg.singleExtra) }[occupancy] || 0;
+  const room = extra > 0 ? { couple: 'couple / private room', single: 'single room' }[occupancy] : '';
+  const perPerson = round2(parseNum(pkg.price) + extra);
   const pax = (parseNum(state.trip.adults) || 0) + (parseNum(state.trip.children) || 0);
   state.items.push({
     desc: pkg.name + (pkg.duration ? ' — ' + pkg.duration : '') +
-      (couple ? ' (couple / private room)' : ' (twin sharing)'),
+      (room ? ' (' + room + ')' : ' (twin sharing)'),
     unit: 'person',
     qty: pax > 0 ? pax : 1,
     price: perPerson,
@@ -2070,7 +2082,7 @@ function addPackageToInvoice(pkg, occupancy) {
   fillForm(); renderPreview();
   closePackages();
   goView('invoice');
-  toast('Added “' + pkg.name + '”' + (couple ? ' (couple / private)' : '') +
+  toast('Added “' + pkg.name + '”' + (room ? ' (' + room + ')' : '') +
     ' — ' + (pax > 0 ? pax : 1) + ' × ' + formatMoney(perPerson) + '.');
 }
 
@@ -2663,12 +2675,12 @@ function invoiceRow(inv) {
 }
 function pkgToRow(p, i) {
   return { id: p.id, name: p.name, duration: p.duration || '',
-    price: parseNum(p.price), couple_extra: parseNum(p.coupleExtra),
+    price: parseNum(p.price), couple_extra: parseNum(p.coupleExtra), single_extra: parseNum(p.singleExtra),
     dates: p.dates || '', sort_order: i };
 }
 function rowToPkg(r) {
   return { id: r.id, name: r.name, duration: r.duration || '',
-    price: Number(r.price) || 0, coupleExtra: Number(r.couple_extra) || 0,
+    price: Number(r.price) || 0, coupleExtra: Number(r.couple_extra) || 0, singleExtra: Number(r.single_extra) || 0,
     dates: r.dates || '' };
 }
 
