@@ -1950,7 +1950,12 @@ function addPackageToInvoice(pkg, occupancy) {
        admin marks "fixed departure" after payment; guest sees it on their link.
    ============================================================ */
 let bookings = [];
-const bookingLink = id => new URL('book.html' + (id ? '?id=' + id : ''), location.href).href;
+/* short public link: /b  (vercel.json rewrites it to book.html).
+   Falls back to book.html when the app is opened from a file:// path. */
+const bookingLink = id => {
+  const short = location.protocol.startsWith('http');
+  return new URL((short ? '/b' : 'book.html') + (id ? '?id=' + id : ''), location.href).href;
+};
 
 function copyText(text, msg) {
   navigator.clipboard.writeText(text).then(() => toast(msg), () => prompt('Copy this link:', text));
