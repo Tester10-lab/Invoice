@@ -1105,6 +1105,20 @@ body[data-view="departures"] .inv-only{display:none !important}
           <p class="hint">Printed only on invoices where “Show payment information” is ticked (Discount, VAT &amp; Advance).</p>
         </div>
       </details>
+      <details open>
+        <summary>Invoice Policies</summary>
+        <div class="section-body">
+          <div class="field">
+            <label for="cBookingPolicy">Booking Policy</label>
+            <textarea id="cBookingPolicy" data-bind="company.bookingPolicy" rows="5"></textarea>
+          </div>
+          <div class="field">
+            <label for="cCancellationPolicy">Cancellation Policy</label>
+            <textarea id="cCancellationPolicy" data-bind="company.cancellationPolicy" rows="5"></textarea>
+          </div>
+          <p class="hint">Printed on every invoice, below Terms &amp; Conditions. One point per line.</p>
+        </div>
+      </details>
     </div>
   </div>
 </div>
@@ -1190,6 +1204,17 @@ const DEFAULT_COMPANY = {
   bankAccountName: 'Lalitpur Holidays Pvt. Ltd.',
   bankAccountNumber: '01234567890123',
   payNote: 'eSewa: 9800000000 · Khalti: 9800000000 · FonePay: LH9800000000',
+  /* printed on every invoice (no per-invoice option); edited in Company Settings */
+  bookingPolicy:
+    '• 30% advance payment required to confirm your booking.\n' +
+    '• Booking is NOT confirmed without payment.\n' +
+    '• Remaining 70% payable before departure from Kathmandu.\n' +
+    '• Seats are allocated on a first-come, first-served basis on Day 1, followed by a daily seat rotation for the rest of the trip.',
+  cancellationPolicy:
+    '• Advance payment is non-refundable if cancelled less than 48 hours before departure.\n' +
+    '• If cancelled earlier, amount may be adjusted to another future trip (subject to availability).\n' +
+    '• Company may reschedule trips due to weather, road conditions or government restrictions.\n' +
+    '• No refund for partial trip completion due to personal reasons.',
 };
 
 const DEFAULT_NOTES =
@@ -1288,7 +1313,9 @@ function normalizeInvoice(inv) {
   if (!trip.seatRotation) trip.seatRotation = {};
   return {
     ...shell, ...inv,
-    company:   { ...DEFAULT_COMPANY, ...(inv.company || {}) },
+    company:   { ...DEFAULT_COMPANY, ...(inv.company || {}),
+                 // policies are company-wide: every invoice shows the current text
+                 bookingPolicy: shell.company.bookingPolicy, cancellationPolicy: shell.company.cancellationPolicy },
     customer:  { ...shell.customer,  ...(inv.customer || {}) },
     trip,
     opts:      { ...shell.opts,      ...(inv.opts || {}) },
@@ -1594,6 +1621,11 @@ function renderPreview() {
       '<div><h4>Terms &amp; Conditions</h4><p>' + (esc(state.terms) || '—') + '</p></div>' +
     '</div>' +
 
+    '<div class="inv-notes">' +   // always printed; text from Company Settings
+      '<div><h4>Booking Policy</h4><p>' + (esc(c.bookingPolicy) || '—') + '</p></div>' +
+      '<div><h4>Cancellation Policy</h4><p>' + (esc(c.cancellationPolicy) || '—') + '</p></div>' +
+    '</div>' +
+
     '<div class="inv-sign"><div class="block"><div class="line"></div>' +
       '<div class="who">Authorized Signatory</div><div class="co">' + esc(c.name || 'Lalitpur Holidays') + '</div></div></div>' +
 
@@ -1661,6 +1693,8 @@ function fillForm() {
   $('payAccountName').value = c.bankAccountName;
   $('payAccountNumber').value = c.bankAccountNumber;
   $('payNote').value = c.payNote;
+  $('cBookingPolicy').value = c.bookingPolicy;
+  $('cCancellationPolicy').value = c.cancellationPolicy;
   $('notesText').value = state.notes;
   $('termsText').value = state.terms;
   clearNameError();
