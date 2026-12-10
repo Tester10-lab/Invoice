@@ -12,7 +12,7 @@ The app detects the mode automatically: if `config.js` has Supabase keys, a sync
 ## 1. Set up the database (Supabase) — ~5 minutes
 
 1. Go to [supabase.com](https://supabase.com) and open your project (or create one — the free tier is enough).
-2. In the left sidebar open **SQL Editor** → **New query**, paste the whole contents of [`supabase-setup.sql`](supabase-setup.sql) and click **Run**. This creates the tables and security rules.
+2. In the left sidebar open **SQL Editor** → **New query**, paste the whole contents of [`supabase-setup.sql`](supabase-setup.sql) and click **Run**. This creates the tables and security rules. Run the whole file again after every app update that changes it — it is safe to run repeatedly.
 3. Create staff accounts: **Authentication → Users → Add user → Create new user**. Enter each staff member's email and a password, and tick **Auto Confirm User**. Repeat for every staff member.
 4. Stop public sign-ups: **Authentication → Sign In / Providers → Email** and turn **off** "Allow new users to sign up" (name may vary slightly in the dashboard). Now only the accounts you created can log in.
 5. Copy the connection values: **Project Settings (⚙) → API**:
@@ -32,7 +32,7 @@ window.SUPABASE_ANON_KEY = 'eyJhbGciOi...';
 
 ## 3. Put it online (GitHub → Vercel) — ~5 minutes
 
-1. Create a repository on [github.com](https://github.com) (e.g. `lalitpur-invoices`) and upload the four files: `index.html`, `config.js`, `supabase-setup.sql`, `README.md`. (On github.com use **Add file → Upload files** and drag the folder contents in.)
+1. Create a repository on [github.com](https://github.com) (e.g. `lalitpur-invoices`) and upload the files: `index.html`, `book.html`, `config.js`, `vercel.json`, `supabase-setup.sql`, `README.md`. (On github.com use **Add file → Upload files** and drag the folder contents in.)
 2. Go to [vercel.com](https://vercel.com) → **Add New → Project** → **Import** your new repository.
 3. Framework preset: **Other** (no build settings needed) → **Deploy**.
 4. Open the URL Vercel gives you (e.g. `lalitpur-invoices.vercel.app`), click **Sign in**, and log in with one of the staff accounts. The toolbar chip should turn green — **Synced**.
@@ -58,9 +58,17 @@ window.SUPABASE_ANON_KEY = 'eyJhbGciOi...';
 - The JSON **Export** button always works as a manual backup of what's on the device.
 - Costs: Supabase free tier and Vercel free tier (Hobby) are sufficient for a small office.
 
-## Guest booking form
+## Guest bookings — the Departures page
 
-1. In Supabase SQL Editor, run the **Guest booking form** block at the end of `supabase-setup.sql` (safe to re-run the whole file).
-2. In the app, click the **calendar ✓** toolbar button → **Copy guest form link** and send it to the guest (WhatsApp, email…).
-3. The guest fills name, contact, package, travel date and pick-up location, and lands on their own status page — they should bookmark it.
-4. After payment, the admin opens **Guest Bookings** → **Mark fixed**. The guest's link now shows **Departure confirmed**. Staff can use **Copy guest link** to resend it, and **Invoice** to start an invoice from the booking.
+The app opens on **Departures** (`#departures`); the invoice editor is the **Invoice** tab (`#invoice`). Switching tabs keeps the invoice you are working on; anything that would replace unsaved changes asks first.
+
+1. Run the **whole** `supabase-setup.sql` in the Supabase SQL Editor (safe to re-run). The guest form's **Number of travellers (PAX)** field needs it — until it has run, guest enquiries fail.
+2. On **Departures**, click **Copy guest form link** and send it to the guest (WhatsApp, email…).
+3. The guest fills name, contact, package, travel date, number of travellers (PAX) and pick-up location, and lands on their own status page — they should bookmark it.
+4. Departures lists every booking by travel date (upcoming first, then past). Each date shows its bookings, fixed departures, total PAX and Total / Paid / Remaining. Search (name, contact, package, pick-up) and the Status / Payment filters narrow the list; the date totals follow them.
+5. Type a booking's **Total** and **Paid** (saved when you leave the box). After payment, an admin clicks **Mark fixed** — the guest's link then shows **Departure confirmed**. **Guest link** copies the guest's status link; **Invoice** starts an invoice with the guest, package, date and PAX (adults and seats) filled in.
+
+## Invoice extras
+
+- **Payment information** (bank, wallets, QR) is kept in Company Settings but printed only on invoices where **Show payment information** is ticked (Discount, VAT & Advance).
+- **Booking Policy** and **Cancellation Policy** print on every invoice. An admin edits their text in **Company Settings → Invoice Policies**.
