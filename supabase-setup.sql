@@ -118,7 +118,7 @@ grant execute on function public.is_admin() to authenticated;
 
 -- >>> PUT YOUR REAL ADMIN LOGIN HERE (the Supabase user you sign in as) <<<
 insert into public.admin_emails (email) values
-  ('admin@lalitpurholidays.com')
+  ('maharjandiplon@gmail.com')
 on conflict (email) do nothing;
 
 -- ADMIN: Full access (INSERT, UPDATE, DELETE) on everything
