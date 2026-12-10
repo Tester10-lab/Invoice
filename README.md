@@ -62,11 +62,25 @@ window.SUPABASE_ANON_KEY = 'eyJhbGciOi...';
 
 The app opens on **Departures** (`#departures`); the invoice editor is the **Invoice** tab (`#invoice`). Switching tabs keeps the invoice you are working on; anything that would replace unsaved changes asks first.
 
-1. Run the **whole** `supabase-setup.sql` in the Supabase SQL Editor (safe to re-run). The guest form's **Number of travellers (PAX)** field needs it — until it has run, guest enquiries fail.
-2. On **Departures**, click **Copy guest form link** and send it to the guest (WhatsApp, email…).
-3. The guest fills name, contact, package, travel date, number of travellers (PAX) and pick-up location, and lands on their own status page — they should bookmark it.
-4. Departures lists every booking by travel date (upcoming first, then past). Each date shows its bookings, fixed departures, total PAX and Total / Paid / Remaining. Search (name, contact, package, pick-up) and the Status / Payment filters narrow the list; the date totals follow them.
-5. Type a booking's **Total** and **Paid** (saved when you leave the box). After payment, an admin clicks **Mark fixed** — the guest's link then shows **Departure confirmed**. **Guest link** copies the guest's status link; **Invoice** starts an invoice with the guest, package, date and PAX (adults and seats) filled in.
+1. Run the **whole** `supabase-setup.sql` in the Supabase SQL Editor (safe to re-run) after every update that changes it. The guest form's PAX, room type, phone and email fields and the packages' single-room extra need it. Until it has run, guest enquiries and package saves fail.
+2. On **Departures**, click **Copy guest form link** and send it to the guest (WhatsApp, email…). For one trip, use a package's **Copy booking link** or **Send on WhatsApp** (Packages), or **Copy link for this date** on a Departures date.
+3. The guest fills name, phone / WhatsApp (with country code), email (optional), package, room type, travel date, number of travellers (PAX) and pick-up location, and lands on their own status page — they should bookmark it.
+4. Departures lists every booking by travel date (upcoming first, then past). Each date shows its bookings, fixed departures, total PAX, couple and single rooms, and Total / Paid / Remaining. Each booking shows the guest's phone (click it to chat on WhatsApp), email and room type. Search (name, phone, email, package, pick-up) and the Status / Payment filters narrow the list; the date totals follow them.
+5. Type a booking's **Total** and **Paid** (saved when you leave the box). After payment, an admin clicks **Mark fixed** — the guest's link then shows **Departure confirmed**. **Guest link** copies the guest's status link; **Invoice** starts an invoice with the guest's name, phone, email, package, date and PAX (adults and seats) filled in, and the package cards preselect the booked room so **+ Add to invoice** adds its supplement.
+
+### Trip links
+
+| Link | What the guest sees |
+|---|---|
+| `/b` | The full form. |
+| `/b?p=<package id>` | That package fixed at the top (name, duration, price); they pick the date. |
+| `/b?p=<package id>&d=YYYY-MM-DD` | Package and departure date both fixed. |
+
+A link whose package or date is unknown, past or mistyped opens the full form with the note "That link is out of date — please pick your trip below", so the guest can still book. Date links are offered only for upcoming dates that the package lists.
+
+### Room types
+
+Each package has a price per person (sharing) plus an optional **couple / private-room extra** and **single room extra** per person (Packages → Edit). The guest form offers Couple or Single only when that extra is set. A single room is for one traveller: with 2 or more, the form asks for Couple or Sharing.
 
 ## Invoice extras
 
