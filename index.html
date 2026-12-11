@@ -317,6 +317,7 @@ button{font-family:inherit}
 .st-unpaid{background:#fdecea;color:var(--danger)}
 .st-partial{background:#fff1e2;color:var(--accent-ink)}
 .st-paid{background:#e2f4eb;color:var(--ok)}
+.badge.private{background:var(--teal-900);color:#fff}   /* private tour: the whole jeep */
 
 /* bill to / trip */
 .inv-billtrip{
@@ -2206,7 +2207,8 @@ function bookingRow(b, admin) {
     '<span class="c-pax" data-label="PAX">' + paxOf(b) + '</span>' +
     money('amount', 'Total', m.total) + money('paid', 'Paid', m.paid) +
     '<span class="amt c-due" data-label="Remaining">' + formatMoney(m.due, BOOKING_CUR) + '</span>' +
-    '<span class="c-status"><span class="badge ' + m.cls + '">' + m.label + '</span> ' +
+    '<span class="c-status">' + (b.trip_type === 'private' ? '<span class="badge private">Private</span> ' : '') +
+      '<span class="badge ' + m.cls + '">' + m.label + '</span> ' +
       '<span class="badge ' + (fixed ? 'st-paid' : 'st-draft') + '">' + (fixed ? 'Fixed' : 'Enquiry') + '</span></span>' +
     '<span class="hist-actions c-act">' +
       '<button type="button" class="mini-btn" data-act="link" title="Copy this guest\u2019s status link">Guest link</button>' +
@@ -2224,6 +2226,7 @@ function dayBlock(date, rows, admin) {
   }, { total: 0, paid: 0, due: 0, pax: 0 });
   const fixedN = rows.filter(b => b.status === 'fixed').length;
   const roomN = t => rows.filter(b => b.room_type === t).length;
+  const privateN = rows.filter(b => b.trip_type === 'private').length;   // each needs a jeep of its own
   const pair = (label, v) => '<span class="nw">' + label + ' ' + v + '</span>';
   const money = v => formatMoney(v, BOOKING_CUR);
   // trip links for this date: one per booked package that lists it as a departure.
@@ -2236,7 +2239,7 @@ function dayBlock(date, rows, admin) {
   return '<section class="dep-day"><div class="bk-group">' +
       '<div><h3 class="day">' + esc(fmtDay(date)) + '</h3> ' + rows.length +
         (rows.length === 1 ? ' booking' : ' bookings') + ' \u00b7 ' + fixedN + ' fixed \u00b7 <b>' + sum.pax + ' PAX</b>' +
-        ' \u00b7 ' + roomN('couple') + ' couple \u00b7 ' + roomN('single') + ' single</div>' +
+        ' \u00b7 ' + roomN('couple') + ' couple \u00b7 ' + roomN('single') + ' single \u00b7 ' + privateN + ' private</div>' +
       '<div>' + pair('Total', money(sum.total)) + ' \u00b7 ' + pair('Paid', money(sum.paid)) +
         ' \u00b7 ' + pair('Remaining', '<b>' + money(sum.due) + '</b>') + '</div>' +
       (trips.length ? '<div class="day-links">' + (names.length > 1 ? 'Copy link for this date:' : '') +
@@ -2264,7 +2267,7 @@ function renderBookings() {
     const rows = bookings.filter(b =>
         (!status || b.status === status) &&
         (!payment || bookingMoney(b).key === payment) &&
-        (!q || [b.name, b.contact, b.phone, b.email, b.package, b.pickup].some(x => String(x || '').toLowerCase().includes(q))))
+        (!q || [b.name, b.contact, b.phone, b.email, b.package, b.pickup, b.note].some(x => String(x || '').toLowerCase().includes(q))))
       .sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));  // first booked first
     const filtered = !!(q || status || payment);
     count = (filtered ? rows.length + ' of ' : '') + bookings.length + (bookings.length === 1 ? ' booking' : ' bookings');
