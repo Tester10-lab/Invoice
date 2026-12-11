@@ -85,7 +85,7 @@ dt{color:var(--muted)} dd{margin:0;font-weight:600;min-width:0;overflow-wrap:any
     <div class="field"><label for="fPackage">Package</label>
       <select id="fPackage" required><option value="">Loading packages…</option></select></div>
     <div class="field"><label for="fRoom">Room type</label>
-      <select id="fRoom" required><option value="sharing">Sharing basis (2-3 people per room) — included</option></select>
+      <select id="fRoom" required><option value="sharing">Sharing basis (3-5 people per room) — included</option></select>
       <p class="field-msg" id="fRoomMsg" role="alert" hidden>A single room is for one traveller. For 2 or more travellers, please choose Couple or Sharing.</p></div>
     <p class="price-note" id="fPrice" hidden></p>
     <div class="field"><label for="fDate" id="fDateLabel">Travel date</label>
@@ -193,7 +193,7 @@ async function showForm() {
      when the package charges a supplement for them */
   function fillRooms() {
     const p = pkgs[$('fPackage').value], keep = $('fRoom').value;
-    const opts = [new Option('Sharing basis (2-3 people per room) — included', 'sharing')];
+    const opts = [new Option('Sharing basis (3-5 people per room) — included', 'sharing')];
     if (roomExtra(p, 'couple') > 0) opts.push(new Option('Couple / private room — +' + money(roomExtra(p, 'couple')) + ' per person', 'couple'));
     if (roomExtra(p, 'single') > 0) opts.push(new Option('Single room (just for me) — +' + money(roomExtra(p, 'single')) + ' per person', 'single'));
     $('fRoom').replaceChildren(...opts);
