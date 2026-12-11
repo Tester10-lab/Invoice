@@ -40,6 +40,7 @@ dt{color:var(--muted)} dd{margin:0;font-weight:600;min-width:0;overflow-wrap:any
 .phone-row input{flex:1;min-width:0}
 .opt{font-weight:400;color:var(--muted)}
 .field-msg{margin:6px 0 0;font-size:12.5px;color:var(--accent-ink)}
+.field-note{margin:6px 0 0;font-size:12.5px;color:var(--muted)}
 .trip{margin:0 0 18px;padding:12px 14px;border-radius:10px;background:var(--teal-50);border:1px solid var(--line);text-align:center}
 .trip h2{margin:0;font-size:17px;line-height:1.35;color:var(--teal-900);overflow-wrap:anywhere}
 .trip p{margin:2px 0 0;font-size:13.5px;color:var(--muted)}
@@ -86,7 +87,8 @@ dt{color:var(--muted)} dd{margin:0;font-weight:600;min-width:0;overflow-wrap:any
       <select id="fPackage" required><option value="">Loading packages…</option></select></div>
     <div class="field"><label for="fRoom">Room type</label>
       <select id="fRoom" required><option value="sharing">Sharing basis (3-5 people per room) — included</option></select>
-      <p class="field-msg" id="fRoomMsg" role="alert" hidden>A single room is for one traveller. For 2 or more travellers, please choose Couple or Sharing.</p></div>
+      <p class="field-msg" id="fRoomMsg" role="alert" hidden>A single room is for one traveller. For 2 or more travellers, please choose Couple or Sharing.</p>
+      <p class="field-note" id="fRoomNote" hidden>You may share the room with other guests of the same gender.</p></div>
     <p class="price-note" id="fPrice" hidden></p>
     <div class="field"><label for="fDate" id="fDateLabel">Travel date</label>
       <select id="fDateSel" required hidden disabled></select>
@@ -202,6 +204,7 @@ async function showForm() {
   /* a single room is for one traveller */
   function roomCheck() {
     const bad = $('fRoom').value === 'single' && Number($('fPax').value) > 1;
+    $('fRoomNote').hidden = $('fRoom').value !== 'sharing';
     $('fRoomMsg').hidden = !bad;
     $('fRoom').setCustomValidity(bad ? $('fRoomMsg').textContent : '');
     return !bad;
@@ -233,6 +236,7 @@ async function showForm() {
   }
 
   // one handler per control: a package change rebuilds rooms, price and dates
+  roomCheck();   // sharing is the default, so show its note on first paint
   $('fPackage').addEventListener('change', () => { fillRooms(); roomCheck(); showPrice(); fillDates(); });
   $('fRoom').addEventListener('change', () => { roomCheck(); showPrice(); });
   $('fPax').addEventListener('input', () => { roomCheck(); showPrice(); });
