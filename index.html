@@ -621,6 +621,7 @@ body:not([data-view="invoice"]) .inv-only{display:none !important}
 /* Unassigned: "Seat [n] in [vehicle] Assign" under the row */
 .drv-assign{grid-column:1 / -1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;color:var(--muted)}
 .drv-assign select{max-width:100%}
+.drv-opt{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);cursor:pointer}
 /* the Vehicles list (admin) */
 .veh-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 70px 100px auto}
 .veh-row.off{opacity:.6}
@@ -792,6 +793,7 @@ body:not([data-view="invoice"]) .inv-only{display:none !important}
     <h2 id="drvTitle">Drivers</h2>
     <input type="date" id="drvDate" aria-label="Departure date">
     <div class="dep-actions">
+      <label class="drv-opt"><input type="checkbox" id="drvMoney"> Include balance to collect</label>
       <button type="button" class="mini-btn" id="btnVehicles" hidden>Vehicles</button>
       <button type="button" class="mini-btn" id="btnDrvRefresh">Refresh</button>
     </div>
@@ -2631,7 +2633,9 @@ function renderDrivers() {
       '<section class="dep-day"><div class="bk-group"><div><h3 class="day">' + esc(fmtDay(drvDate)) + '</h3> ' +
         count(day.length, 'booking', 'bookings') + ' · <b>' + count(all.pax, 'passenger', 'passengers') + '</b> · ' +
         '<span class="nw">' + day.filter(b => b.trip_type === 'private').length + ' private</span></div>' +
-        '<div>' + pair('Received', money(all.paid)) + ' · ' + pair('Remaining', '<b>' + money(all.due) + '</b>') + '</div></div></section>' +
+        '<div>' + pair('Received', money(all.paid)) + ' · ' + pair('Remaining', '<b>' + money(all.due) + '</b>') + '</div>' +
+        (blocks.some(x => x.rows.length) ? '<div class="day-links"><button type="button" class="mini-btn" data-act="copywa">Copy whole date for WhatsApp</button></div>' : '') +
+        '</div></section>' +
       block('Unassigned', unseated.length ? count(unseated.reduce((a, r) => a + r.n, 0), 'traveller', 'travellers') + ' without a seat' : '',
         sumBookings(unseated.filter(r => !payer(r.b.id)).map(r => r.b)),
         unseated.map(r => drvRow(r.b, r.n, null, payer(r.b.id), assign(r))), 'Everyone has a seat.', tools) +
@@ -2643,7 +2647,8 @@ function renderDrivers() {
           '<span class="drv-seats' + (over ? ' over' : '') + '">Seats ' + used + ' of ' + v.capacity + (over ? ' — over capacity' : '') + '</span>',
           v.active ? '' : 'not in use'].filter(Boolean).join(' · ');
         return block(esc(v.label), info, sumBookings(rows.filter(r => payer(r.b.id) === v).map(r => r.b)),
-          rows.map(r => drvRow(r.b, r.n, v, payer(r.b.id))), 'No one in ' + esc(v.label) + ' yet.');
+          rows.map(r => drvRow(r.b, r.n, v, payer(r.b.id))), 'No one in ' + esc(v.label) + ' yet.',
+          rows.length ? '<button type="button" class="mini-btn" data-act="copywa" data-v="' + esc(v.id) + '">Copy for WhatsApp</button>' : '');
       }).join('');
   }
   if (document.activeElement !== $('drvDate')) $('drvDate').value = drvDate;   // not while it is being typed in
@@ -2740,6 +2745,46 @@ async function assignAllChosen() {
   drvSuggest = false;
   renderDrivers();
   toast(done === 1 ? '1 booking seated.' : done + ' bookings seated.');
+}
+
+/* ---------- Copy for WhatsApp: plain text, no markdown ----------
+   One vehicle as its driver gets it: rows by pickup, the seats in THIS
+   vehicle. With money: each guest's balance and the total to collect; a
+   split group's balance only in the vehicle its money counts with. */
+const waMoney = v => formatMoney(v, BOOKING_CUR).replace(/^Rs\. /, 'Rs ').replace(/\.00$/, '');   // "Rs 19,500", as on the guest form
+function vehicleText({ v, rows }, payer, withMoney) {
+  const used = rows.reduce((a, r) => a + r.n, 0);
+  let collect = 0;
+  const guests = rows.map((r, i) => {
+    const pays = payer(r.b.id), due = bookingMoney(r.b).due, { phone } = bookingContact(r.b);
+    if (pays === v) collect += due;
+    return (i + 1) + '. ' + r.b.name + ' - ' + r.n + ' pax\n   Pickup: ' + (r.b.pickup || '-') +
+      (phone ? '\n   Phone: ' + phone : '') +
+      (withMoney ? '\n   Balance: ' + (pays === v ? waMoney(due) : 'collected in ' + pays.label) : '');
+  });
+  const lines = list => list.filter(Boolean).join('\n');
+  return lines([
+    [...new Set(rows.map(r => r.b.package))].join(' / ').toUpperCase() + ' - ' +
+      fmtDay(drvDate).replace(',', '').replace(/ 0(\d) /, ' $1 '),          // "Fri 4 Dec 2026"
+    rows.some(r => r.b.trip_type === 'private') && 'PRIVATE TOUR',
+    v.label + (v.plate ? ' - ' + v.plate : ''),
+    (v.driver_name || v.driver_phone) && 'Driver: ' + [v.driver_name, v.driver_phone].filter(Boolean).join(' '),
+    'Seats: ' + used + ' of ' + v.capacity + (used > v.capacity ? ' - OVER CAPACITY' : ''),
+  ]) + '\n\n' + guests.join('\n') + '\n\n' + lines([
+    'Total: ' + used + ' pax in ' + rows.length + (rows.length === 1 ? ' booking' : ' bookings'),
+    withMoney && 'Total to collect: ' + waMoney(collect),
+  ]);
+}
+/* vid = one vehicle, or none for every vehicle carrying someone that day.
+   Travellers still in Unassigned are not in it: the toast says so. */
+function copyForWhatsApp(vid) {
+  const m = manifest(drvDate), withMoney = $('drvMoney').checked;
+  const list = m.blocks.filter(x => x.rows.length && (!vid || x.v.id === vid));
+  if (!list.length) return;
+  const left = m.unseated.reduce((a, r) => a + r.n, 0);
+  copyText(list.map(x => vehicleText(x, m.payer, withMoney)).join('\n\n\n'),
+    (vid ? list[0].v.label : fmtDay(drvDate)) + ' copied for WhatsApp.' +
+    (left ? ' Not in it: ' + left + (left === 1 ? ' traveller' : ' travellers') + ' without a seat.' : ''));
 }
 
 /* ---------- Vehicles (admin): add, edit, take out of use ----------
@@ -3585,6 +3630,7 @@ function bindEvents() {
     else if (act === 'suggest' || act === 'nosuggest') { drvSuggest = act === 'suggest'; renderDrivers(); }
     else if (act === 'assign') drvTask(() => assignChoice(rowChoice(row)));
     else if (act === 'assignall') drvTask(assignAllChosen);
+    else if (act === 'copywa') copyForWhatsApp(btn.dataset.v);
     else if (act === 'unseat') {
       const b = bookings.find(x => x.id === row.dataset.id), v = vehicles.find(x => x.id === row.dataset.v);
       if (b && v) drvTask(() => assignSeats(b, v, 0));
