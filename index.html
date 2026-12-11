@@ -475,6 +475,7 @@ button{font-family:inherit}
 }
 .pkg-editor.open{display:block}
 .pkg-editor h3{font-size:12px;letter-spacing:.6px;text-transform:uppercase;color:var(--teal);margin-bottom:10px}
+.pkg-editor .grid2{margin-bottom:12px}   /* its last field alone in a row has no margin of its own */
 .pkg-editor-actions{display:flex;gap:8px;align-items:center;margin-top:4px}
 
 /* cloud sync chip & login */
@@ -1021,6 +1022,10 @@ body[data-view="departures"] .inv-only{display:none !important}
             <label for="pkgSingle">Single room extra (per person)</label>
             <input type="number" id="pkgSingle" min="0" step="any" placeholder="e.g. 3000">
           </div>
+          <div class="field">
+            <label for="pkgPrivate">Private tour price (whole vehicle)</label>
+            <input type="number" id="pkgPrivate" min="0" step="any" placeholder="0 = price on request">
+          </div>
         </div>
         <div class="field">
           <label for="pkgDates">Available dates (comma separated)</label>
@@ -1247,12 +1252,12 @@ const SAMPLE_ITEMS = [
 
 /* seeded tour package catalog (user-editable; stored in localStorage) */
 const DEFAULT_PACKAGES = [
-  { id: 'pkg-um', name: 'Upper Mustang Trek', duration: '4 Nights / 5 Days', price: 15500, coupleExtra: 1500, singleExtra: 0, dates: '2026-10-15, 2026-10-29, 2026-11-12' },
-  { id: 'pkg-mk', name: 'Muktinath Darshan Tour', duration: '3 Nights / 4 Days', price: 12500, coupleExtra: 1200, singleExtra: 0, dates: '2026-10-10, 2026-10-24' },
-  { id: 'pkg-pk', name: 'Pokhara Highlights', duration: '2 Nights / 3 Days', price: 8500, coupleExtra: 1000, singleExtra: 0, dates: '2026-10-08, 2026-10-22, 2026-11-05' },
-  { id: 'pkg-ch', name: 'Chitwan Jungle Safari', duration: '2 Nights / 3 Days', price: 11000, coupleExtra: 1200, singleExtra: 0, dates: '2026-10-12, 2026-10-26' },
-  { id: 'pkg-ev', name: 'Everest View Trek', duration: '5 Nights / 6 Days', price: 24000, coupleExtra: 2000, singleExtra: 0, dates: '2026-10-18, 2026-11-01' },
-  { id: 'pkg-kt', name: 'Kathmandu Heritage Walk', duration: '1 Night / 2 Days', price: 6500, coupleExtra: 800, singleExtra: 0, dates: '2026-10-09, 2026-10-23' },
+  { id: 'pkg-um', name: 'Upper Mustang Trek', duration: '4 Nights / 5 Days', price: 15500, coupleExtra: 1500, singleExtra: 0, privatePrice: 0, dates: '2026-10-15, 2026-10-29, 2026-11-12' },
+  { id: 'pkg-mk', name: 'Muktinath Darshan Tour', duration: '3 Nights / 4 Days', price: 12500, coupleExtra: 1200, singleExtra: 0, privatePrice: 0, dates: '2026-10-10, 2026-10-24' },
+  { id: 'pkg-pk', name: 'Pokhara Highlights', duration: '2 Nights / 3 Days', price: 8500, coupleExtra: 1000, singleExtra: 0, privatePrice: 0, dates: '2026-10-08, 2026-10-22, 2026-11-05' },
+  { id: 'pkg-ch', name: 'Chitwan Jungle Safari', duration: '2 Nights / 3 Days', price: 11000, coupleExtra: 1200, singleExtra: 0, privatePrice: 0, dates: '2026-10-12, 2026-10-26' },
+  { id: 'pkg-ev', name: 'Everest View Trek', duration: '5 Nights / 6 Days', price: 24000, coupleExtra: 2000, singleExtra: 0, privatePrice: 0, dates: '2026-10-18, 2026-11-01' },
+  { id: 'pkg-kt', name: 'Kathmandu Heritage Walk', duration: '1 Night / 2 Days', price: 6500, coupleExtra: 800, singleExtra: 0, privatePrice: 0, dates: '2026-10-09, 2026-10-23' },
 ];   // singleExtra 0 = no single room offered until an admin sets a price
 
 /* ============================================================
@@ -2015,6 +2020,9 @@ function renderPackages() {
       (hasSingle
         ? '<div class="pkg-extra">Single room: +' + formatMoney(p.singleExtra) + ' per person</div>'
         : '') +
+      (parseNum(p.privatePrice) > 0
+        ? '<div class="pkg-extra">Private tour: ' + formatMoney(p.privatePrice) + ' for the whole jeep</div>'
+        : '') +
       (dates ? '<div class="pkg-dates">' + dates + '</div>' : '') +
       (hasCouple || hasSingle
         ? '<select class="pkg-occ" data-occ="' + p.id + '" aria-label="Occupancy — ' + esc(p.name) + '">' +
@@ -2043,6 +2051,7 @@ function openPkgEditor(pkg) {
   $('pkgPrice').value = pkg ? pkg.price : '';
   $('pkgCouple').value = pkg ? (pkg.coupleExtra || 0) : 0;
   $('pkgSingle').value = pkg ? (pkg.singleExtra || 0) : 0;
+  $('pkgPrivate').value = pkg ? (pkg.privatePrice || 0) : 0;
   $('pkgDates').value = pkg ? pkg.dates : '';
   $('pkgEditor').classList.add('open');
   $('pkgName').focus();
@@ -2059,6 +2068,7 @@ function savePkgEditor() {
     price: Math.max(parseNum($('pkgPrice').value), 0),
     coupleExtra: Math.max(parseNum($('pkgCouple').value), 0),
     singleExtra: Math.max(parseNum($('pkgSingle').value), 0),
+    privatePrice: Math.max(parseNum($('pkgPrivate').value), 0),
     dates: $('pkgDates').value.trim(),
   };
   const i = list.findIndex(p => p.id === rec.id);
@@ -2732,12 +2742,12 @@ function invoiceRow(inv) {
 function pkgToRow(p, i) {
   return { id: p.id, name: p.name, duration: p.duration || '',
     price: parseNum(p.price), couple_extra: parseNum(p.coupleExtra), single_extra: parseNum(p.singleExtra),
-    dates: p.dates || '', sort_order: i };
+    private_price: parseNum(p.privatePrice), dates: p.dates || '', sort_order: i };
 }
 function rowToPkg(r) {
   return { id: r.id, name: r.name, duration: r.duration || '',
     price: Number(r.price) || 0, coupleExtra: Number(r.couple_extra) || 0, singleExtra: Number(r.single_extra) || 0,
-    dates: r.dates || '' };
+    privatePrice: Number(r.private_price) || 0, dates: r.dates || '' };
 }
 
 /* ---- deletion tombstones ---- */
