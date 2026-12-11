@@ -41,6 +41,14 @@ dt{color:var(--muted)} dd{margin:0;font-weight:600;min-width:0;overflow-wrap:any
 .opt{font-weight:400;color:var(--muted)}
 .field-msg{margin:6px 0 0;font-size:12.5px;color:var(--accent-ink)}
 .field-note{margin:6px 0 0;font-size:12.5px;color:var(--muted)}
+.prior{background:#e2f4eb;border:1px solid #bfe3d0;color:#14533a;padding:11px 13px;
+  border-radius:9px;font-size:13px;margin-bottom:18px}
+.prior a{color:#0e5663;font-weight:700}
+.prior p{margin:0 0 4px}
+.prior p:last-child{margin:0}
+.btn-sec{width:100%;margin-top:10px;padding:10px;border:2px solid var(--line);border-radius:10px;
+  background:#fff;color:var(--teal);font:inherit;font-weight:700;cursor:pointer}
+.btn-sec:hover{background:var(--teal-50);border-color:var(--teal)}
 .trip{margin:0 0 18px;padding:12px 14px;border-radius:10px;background:var(--teal-50);border:1px solid var(--line);text-align:center}
 .trip h2{margin:0;font-size:17px;line-height:1.35;color:var(--teal-900);overflow-wrap:anywhere}
 .trip p{margin:2px 0 0;font-size:13.5px;color:var(--muted)}
@@ -54,6 +62,8 @@ dt{color:var(--muted)} dd{margin:0;font-weight:600;min-width:0;overflow-wrap:any
   <h1>Lalitpur Holidays</h1>
 
   <!-- booking form (shown when there is no ?id=) -->
+  <div class="prior" id="priorBox" hidden></div>
+
   <form id="bookForm" hidden>
     <p class="sub">Fill in your details and we'll get back to you to confirm.</p>
     <div class="msg" id="formMsg" role="alert" hidden></div>
@@ -112,7 +122,8 @@ dt{color:var(--muted)} dd{margin:0;font-weight:600;min-width:0;overflow-wrap:any
       <dt>Room</dt><dd id="sRoom"></dd>
       <dt>Pick-up</dt><dd id="sPickup"></dd>
     </dl>
-    <p class="hint">Bookmark or save this link to check your departure status anytime:<br><span id="sLink"></span></p>
+    <p class="hint">Save this link to check your departure status anytime:<br><span id="sLink"></span></p>
+    <button type="button" class="btn-sec" id="sCopy">Copy my booking link</button>
   </section>
 
   <div class="msg" id="pageMsg" role="alert" hidden></div>
@@ -125,6 +136,9 @@ const $ = id => document.getElementById(id);
 const db = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const esc = s => String(s ?? '').replace(/[&<>"']/g,
+  c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
 /* Rs with Nepali/South Asian digit grouping: 1,25,000 not 125,000 */
 function money(v) {
   const n = Math.round(Number(v) || 0).toString();
@@ -156,6 +170,36 @@ const ROOMS = { sharing: 'Sharing basis', couple: 'Couple / private room', singl
 /* per-person room supplement for a package: couple_extra / single_extra, 0 for sharing */
 const roomExtra = (p, room) => (p && Number(p[room + '_extra'])) || 0;
 
+/* Offer any enquiry already sent from this device, newest first. */
+function showPriorBookings() {
+  const prior = savedBookings().filter(x => x && x.id);
+  if (!prior.length) return;
+  $('priorBox').innerHTML =
+    '<p><b>You have already sent us an enquiry.</b></p>' +
+    prior.slice(0, 3).map(x =>
+      '<p>' + esc(x.package || 'Your trip') +
+      (x.travel_date ? ' — ' + fmtDate(x.travel_date) : '') +
+      ' · <a href="?id=' + encodeURIComponent(x.id) + '">Check its status</a></p>').join('') +
+    '<p>Only fill in the form below if you want to book another trip.</p>';
+  $('priorBox').hidden = false;
+}
+
+/* Remember this device's bookings, so a guest who closes the page and opens
+   the form link again is offered their status instead of enquiring twice.
+   localStorage throws in some private modes — never let that break the form. */
+const LS_KEY = 'lh_bookings';
+function savedBookings() {
+  try { const v = JSON.parse(localStorage.getItem(LS_KEY) || '[]'); return Array.isArray(v) ? v : []; }
+  catch (e) { return []; }
+}
+function rememberBooking(b) {
+  try {
+    const list = savedBookings().filter(x => x && x.id !== b.id);
+    list.unshift(b);
+    localStorage.setItem(LS_KEY, JSON.stringify(list.slice(0, 5)));
+  } catch (e) { /* nothing to remember on this device */ }
+}
+
 const bookingId = new URLSearchParams(location.search).get('id');
 if (bookingId) showStatus(bookingId); else showForm();
 
@@ -176,11 +220,19 @@ async function showStatus(id) {
   $('sRoom').textContent = ROOMS[b.room_type] || '—';
   $('sPickup').textContent = b.pickup;
   $('sLink').textContent = location.href;
+  rememberBooking({ id: id, package: b.package, travel_date: b.travel_date });
+  $('sCopy').addEventListener('click', () => {
+    const link = location.href;
+    navigator.clipboard.writeText(link).then(
+      () => { $('sCopy').textContent = 'Link copied ✓'; },
+      () => prompt('Copy your booking link:', link));
+  });
   $('statusView').hidden = false;
 }
 
 async function showForm() {
   $('bookForm').hidden = false;
+  showPriorBookings();
   $('fDate').min = today;
   const { data, error } = await db.from('tour_packages')
     .select('id, name, duration, dates, price, couple_extra, single_extra').order('sort_order');
@@ -305,6 +357,7 @@ async function showForm() {
       $('fSubmit').disabled = false;
       return formError('Could not send your enquiry: ' + why(error) + '. Please try again or contact us.');
     }
+    rememberBooking({ id: row.id, package: row.package, travel_date: row.travel_date });
     location.search = '?id=' + row.id;   // go to the guest's own status page
   });
 }
