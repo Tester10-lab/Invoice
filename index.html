@@ -528,7 +528,7 @@ a.mini-btn{text-decoration:none}
    6b. VIEWS (Departures = home, Invoice) & DEPARTURES PAGE
    ============================================================ */
 .view[hidden]{display:none !important}
-body[data-view="departures"] .inv-only{display:none !important}
+body:not([data-view="invoice"]) .inv-only{display:none !important}
 .view-tabs{
   display:flex;gap:2px;padding:3px;border-radius:9px;flex-shrink:0;
   background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);
@@ -593,18 +593,46 @@ body[data-view="departures"] .inv-only{display:none !important}
   font:inherit;font-size:12px;text-align:right;color:var(--ink);background:#fff;
 }
 .bk-money input:focus{outline:none;border-color:var(--teal);box-shadow:0 0 0 2px rgba(14,86,99,.14)}
+/* driver page (#drivers): Unassigned first, then one block per vehicle;
+   a row is the sheet's columns for one booking in that block */
+#drvDate{padding:6px 9px;border:1px solid var(--line);border-radius:8px;font:inherit;color:var(--ink);background:#fff}
+.drv-row{
+  grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) 132px 84px minmax(0,1fr) 100px 112px 100px minmax(0,1.3fr);
+  grid-template-areas:"pkg name phone pax pickup paid due amount note";
+}
+.drv-row .d-pkg{grid-area:pkg}       .drv-row .d-name{grid-area:name}   .drv-row .d-phone{grid-area:phone}
+.drv-row .d-pax{grid-area:pax;font-weight:700;color:var(--teal-900)}    .drv-row .d-pickup{grid-area:pickup}
+.drv-row .c-paid{grid-area:paid}     .drv-row .d-due{grid-area:due;text-align:right}
+.drv-row .c-amount{grid-area:amount} .drv-row .d-note{grid-area:note}
+.drv-row.head .c-paid,.drv-row.head .c-amount{text-align:right}
+.drv-row.head .d-pax{color:var(--muted)}
+#driversList a{color:var(--teal)}
+.drv-row .d-phone a{overflow-wrap:anywhere}
+.drv-row .badge{margin-top:2px}
+.drv-row .d-note input{
+  width:100%;padding:5px 6px;border:1px solid var(--line);border-radius:6px;
+  font:inherit;font-size:12px;color:var(--ink);background:#fff;
+}
+.drv-row .d-note input:focus{outline:none;border-color:var(--teal);box-shadow:0 0 0 2px rgba(14,86,99,.14)}
+.drv-muted{display:block;color:var(--muted);font-size:11px;font-weight:400}
+.drv-seats.over{color:var(--danger);font-weight:700}
+.drv-empty{padding:4px 8px 14px;color:var(--muted);font-size:12.5px}
 /* narrower screens: each booking becomes a small labelled card */
 @media (max-width:1239px){
-  .bk-row.head{display:none}
+  .bk-row.head,.drv-row.head{display:none}
   .bk-row{
     grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 12px;padding:12px 4px;align-items:start;
     grid-template-areas:"guest guest status status" "pkg pkg pkg pkg" "pax amount paid due" "act act act act";
   }
-  .bk-row [data-label]::before{
+  .drv-row{
+    grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 12px;padding:12px 4px;align-items:start;
+    grid-template-areas:"name pkg pax pickup" "phone paid due amount" "note note note note";
+  }
+  .bk-row [data-label]::before,.drv-row [data-label]::before{
     content:attr(data-label);display:block;margin-bottom:2px;
     font-size:10px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--muted);
   }
-  .bk-row .c-pax,.bk-row .c-due{text-align:left}
+  .bk-row .c-pax,.bk-row .c-due,.drv-row .d-due{text-align:left}
   .bk-row .c-status{text-align:right}
   .bk-row .c-act{justify-content:flex-start;flex-wrap:wrap}
   .bk-money input{text-align:left}
@@ -615,6 +643,10 @@ body[data-view="departures"] .inv-only{display:none !important}
   .bk-row{
     grid-template-columns:repeat(2,minmax(0,1fr));
     grid-template-areas:"guest status" "pkg pkg" "pax due" "amount paid" "act act";
+  }
+  .drv-row{
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    grid-template-areas:"name pax" "pkg pickup" "phone due" "paid amount" "note note";
   }
 }
 
@@ -659,6 +691,7 @@ body[data-view="departures"] .inv-only{display:none !important}
   </div>
   <nav class="view-tabs" aria-label="Views">
     <a class="view-tab" id="tabDepartures" href="#departures">Departures</a>
+    <a class="view-tab" id="tabDrivers" href="#drivers">Drivers</a>
     <a class="view-tab" id="tabInvoice" href="#invoice">Invoice</a>
   </nav>
   <div class="tb-actions">
@@ -740,6 +773,18 @@ body[data-view="departures"] .inv-only{display:none !important}
     </select>
   </div>
   <div id="bookingsList"></div>
+</main>
+
+<!-- ===================== DRIVERS — one date's manifest per vehicle (#drivers) ===================== -->
+<main class="view departures" id="viewDrivers" aria-labelledby="drvTitle" hidden>
+  <div class="dep-head">
+    <h2 id="drvTitle">Drivers</h2>
+    <input type="date" id="drvDate" aria-label="Departure date">
+    <div class="dep-actions">
+      <button type="button" class="mini-btn" id="btnDrvRefresh">Refresh</button>
+    </div>
+  </div>
+  <div id="driversList"></div>
 </main>
 
 <!-- ===================== INVOICE EDITOR (#invoice) ===================== -->
@@ -2156,6 +2201,7 @@ function copyText(text, msg) {
 
 async function loadBookings() {
   if (!cloudOn()) { bookings = []; renderBookings(); return; }
+  loadFleet();                                  // the driver page's vehicles and seats, alongside
   bookingsLoading = true; bookingsError = '';
   $('btnRefreshBookings').disabled = true;
   renderBookings();
@@ -2186,6 +2232,15 @@ function bookingMoney(b) {
     cls:   { paid: 'st-paid', partial: 'st-partial', unpaid: 'st-unpaid' }[key],
     label: { paid: 'Paid',    partial: 'Part paid',  unpaid: 'Unpaid' }[key] };
 }
+/* money and PAX of a list of bookings, each booking counted once */
+const sumBookings = list => list.reduce((a, b) => {
+  const m = bookingMoney(b);
+  return { total: a.total + m.total, paid: a.paid + m.paid, due: a.due + m.due, pax: a.pax + paxOf(b) };
+}, { total: 0, paid: 0, due: 0, pax: 0 });
+/* an editable money field of a booking row: f = amount (Total) or paid; saved by saveBookingMoney */
+const moneyCell = (b, f, label, v) => '<span class="bk-money c-' + f + '" data-label="' + label + '">' +
+  '<input type="number" min="0" step="0.01" data-f="' + f + '" value="' + v + '" ' +
+  'aria-label="' + label + ' for ' + esc(b.name) + '"></span>';
 
 const BK_HEAD = '<div class="hist-row bk-row head" aria-hidden="true">' +
   '<span class="c-guest">Guest</span><span class="c-pkg">Package / Pick-up</span><span class="c-pax">PAX</span>' +
@@ -2194,18 +2249,15 @@ const BK_HEAD = '<div class="hist-row bk-row head" aria-hidden="true">' +
 
 function bookingRow(b, admin) {
   const m = bookingMoney(b), fixed = b.status === 'fixed';
-  const money = (f, label, v) => '<span class="bk-money c-' + f + '" data-label="' + label + '">' +
-    '<input type="number" min="0" step="0.01" data-f="' + f + '" value="' + v + '" ' +
-    'aria-label="' + label + ' for ' + esc(b.name) + '"></span>';
   const { phone, email } = bookingContact(b);
-  return '<div class="hist-row bk-row" data-id="' + esc(b.id) + '">' +
+  return '<div class="hist-row bk-row" data-id="' + esc(b.id) + '" data-key="' + esc(b.id) + '">' +
     '<span class="cust c-guest"><b>' + esc(b.name) + '</b>' +
       (phone ? '<small><a href="' + esc(waLink(phone)) + '" target="_blank" rel="noopener" title="Chat on WhatsApp">' + esc(phone) + '</a></small>' : '') +
       (email ? '<small>' + esc(email) + '</small>' : '') + '</span>' +
     '<span class="cust c-pkg"><b>' + esc(b.package) + '</b>' +
       '<small>Room: ' + (ROOM_NAMES[b.room_type] || ROOM_NAMES.sharing) + '</small><small>Pick-up: ' + esc(b.pickup) + '</small></span>' +
     '<span class="c-pax" data-label="PAX">' + paxOf(b) + '</span>' +
-    money('amount', 'Total', m.total) + money('paid', 'Paid', m.paid) +
+    moneyCell(b, 'amount', 'Total', m.total) + moneyCell(b, 'paid', 'Paid', m.paid) +
     '<span class="amt c-due" data-label="Remaining">' + formatMoney(m.due, BOOKING_CUR) + '</span>' +
     '<span class="c-status">' + (b.trip_type === 'private' ? '<span class="badge private">Private</span> ' : '') +
       '<span class="badge ' + m.cls + '">' + m.label + '</span> ' +
@@ -2220,10 +2272,7 @@ function bookingRow(b, admin) {
 
 /* one travel date: header with that date's counts, PAX and money, then its bookings */
 function dayBlock(date, rows, admin) {
-  const sum = rows.reduce((a, b) => {
-    const m = bookingMoney(b);
-    return { total: a.total + m.total, paid: a.paid + m.paid, due: a.due + m.due, pax: a.pax + paxOf(b) };
-  }, { total: 0, paid: 0, due: 0, pax: 0 });
+  const sum = sumBookings(rows);
   const fixedN = rows.filter(b => b.status === 'fixed').length;
   const roomN = t => rows.filter(b => b.room_type === t).length;
   const privateN = rows.filter(b => b.trip_type === 'private').length;   // each needs a jeep of its own
@@ -2241,7 +2290,8 @@ function dayBlock(date, rows, admin) {
         (rows.length === 1 ? ' booking' : ' bookings') + ' \u00b7 ' + fixedN + ' fixed \u00b7 <b>' + sum.pax + ' PAX</b>' +
         ' \u00b7 ' + roomN('couple') + ' couple \u00b7 ' + roomN('single') + ' single \u00b7 ' + privateN + ' private</div>' +
       '<div>' + pair('Total', money(sum.total)) + ' \u00b7 ' + pair('Paid', money(sum.paid)) +
-        ' \u00b7 ' + pair('Remaining', '<b>' + money(sum.due) + '</b>') + '</div>' +
+        ' \u00b7 ' + pair('Remaining', '<b>' + money(sum.due) + '</b>') +
+        ' <button type="button" class="mini-btn" data-act="manifest" data-d="' + esc(date) + '" title="This date on the driver page">Manifest</button></div>' +
       (trips.length ? '<div class="day-links">' + (names.length > 1 ? 'Copy link for this date:' : '') +
         trips.map(tripBtn).join('') + '</div>' : '') +
     '</div>' + BK_HEAD + rows.map(b => bookingRow(b, admin)).join('') + '</section>';
@@ -2288,25 +2338,30 @@ function renderBookings() {
   }
   $('depCount').textContent = count;
   $('depFilters').hidden = !count;               // only once there are bookings to filter
+  setListHtml(list, html);
+  renderDrivers();                               // same bookings, so the driver page follows
+}
 
-  /* a re-render (after a save or a refresh) must not throw away the money
-     field being typed in: keep its focus and its not-yet-saved text */
+/* A re-render (after a save or a refresh) must not throw away the field being
+   typed in: the same field (data-f) of the same row (data-key) gets its focus
+   and its not-yet-saved text back. */
+function setListHtml(list, html) {
   const a = document.activeElement;
-  const keep = a && a.matches('#bookingsList .bk-money input')
-    ? { id: a.closest('.bk-row').dataset.id, f: a.dataset.f, v: a.value } : null;
+  const row = a && list.contains(a) && a.dataset.f ? a.closest('[data-key]') : null;
+  const keep = row && { key: row.dataset.key, f: a.dataset.f, v: a.value };
   renderingBookings = true;
   list.innerHTML = html;
   renderingBookings = false;
-  const el = keep && list.querySelector('.bk-row[data-id="' + CSS.escape(keep.id) + '"] [data-f="' + keep.f + '"]');
+  const el = keep && list.querySelector('[data-key="' + CSS.escape(keep.key) + '"] [data-f="' + keep.f + '"]');
   if (el) { el.value = keep.v; el.focus(); }
 }
 
 /* ============================================================
-   7d. VIEWS \u2014 Departures (home, #departures) and Invoice (#invoice).
-       The draft invoice lives in memory, so switching views never
-       loses it; only actions that replace it ask first.
+   7d. VIEWS \u2014 Departures (home, #departures), Drivers (#drivers)
+       and Invoice (#invoice). The draft invoice lives in memory, so
+       switching views never loses it; only actions that replace it ask first.
    ============================================================ */
-const VIEWS = ['departures', 'invoice'];
+const VIEWS = ['departures', 'drivers', 'invoice'];
 const viewScroll = {};
 function currentView() {
   const v = location.hash.slice(1);
@@ -2317,9 +2372,11 @@ function showView(view) {
   if (prev) viewScroll[prev] = window.scrollY;
   document.body.dataset.view = view;
   $('viewDepartures').hidden = view !== 'departures';
+  $('viewDrivers').hidden = view !== 'drivers';
   $('viewInvoice').hidden = view !== 'invoice';
-  [['tabDepartures', 'departures'], ['tabInvoice', 'invoice']].forEach(([id, v]) =>
+  [['tabDepartures', 'departures'], ['tabDrivers', 'drivers'], ['tabInvoice', 'invoice']].forEach(([id, v]) =>
     v === view ? $(id).setAttribute('aria-current', 'page') : $(id).removeAttribute('aria-current'));
+  if (view === 'drivers') renderDrivers();          // it is drawn only while shown
   if (prev !== view) window.scrollTo(0, viewScroll[view] || 0);
 }
 function goView(view) {
@@ -2386,6 +2443,140 @@ async function handleBookingAction(id, act) {
     renderBookings();
     toast(status === 'fixed' ? 'Fixed departure confirmed — the guest sees it on their link.' : 'Reverted to enquiry.');
   }
+}
+
+/* ============================================================
+   7e. DRIVERS (#drivers) — one date's manifest, as the old "TOUR
+       BOOKINGS MASTER" sheet had it: Unassigned first, then a block per
+       vehicle. A booking can span vehicles, so its seats are counts per
+       vehicle (booking_seats), changed only by booking_assign_seats().
+   ============================================================ */
+let vehicles = [], seats = [];
+let fleetLoaded = false, fleetError = '';
+let drvDate = '';            // the date shown; '' = the next date with bookings
+
+async function loadFleet() {
+  let v, s;
+  try { [v, s] = await Promise.all([CLOUD.client.from('vehicles').select('*'), CLOUD.client.from('booking_seats').select('*')]); }
+  catch (e) { v = s = { error: e }; }
+  if (!cloudOn()) return;                       // signed out while loading
+  fleetLoaded = true;
+  const err = v.error || s.error;
+  fleetError = err ? err.message || 'unknown error' : '';
+  if (!err) { vehicles = v.data || []; seats = s.data || []; }
+  renderDrivers();
+}
+
+const seatOf = (bid, vid) => (seats.find(s => s.booking_id === bid && s.vehicle_id === vid) || {}).seats || 0;
+const byLabel = (a, b) => String(a.label).localeCompare(String(b.label), undefined, { numeric: true, sensitivity: 'base' });
+const byPickup = (a, b) => String(a.b.pickup).localeCompare(String(b.b.pickup), undefined, { sensitivity: 'base' }) ||
+  String(a.b.name).localeCompare(String(b.b.name));
+
+/* One date's manifest.
+   blocks:    each vehicle in use (and any not in use that still carries
+              someone), by name; rows { b, n } = a booking and its seats there,
+              by pick-up
+   unseated:  rows { b, n } = bookings with n travellers not yet in a vehicle
+   payer(id): the vehicle a booking's money counts with: the one carrying most
+              of the group (the first on a tie); null while it has no seat. A
+              split group's balance is collected once, never by two drivers. */
+function manifest(date) {
+  const day = bookings.filter(b => b.travel_date === date);
+  const byId = new Map(day.map(b => [b.id, b]));
+  const held = seats.filter(s => s.travel_date === date && byId.has(s.booking_id));
+  const blocks = vehicles.filter(v => v.active || held.some(s => s.vehicle_id === v.id)).sort(byLabel).map(v => ({
+    v, rows: held.filter(s => s.vehicle_id === v.id).map(s => ({ b: byId.get(s.booking_id), n: s.seats })).sort(byPickup) }));
+  const pay = new Map();
+  blocks.forEach(({ v, rows }) => rows.forEach(r => {
+    if (!pay.has(r.b.id) || r.n > pay.get(r.b.id).n) pay.set(r.b.id, { v, n: r.n });
+  }));
+  const unseated = day.map(b => ({ b, n: paxOf(b) - held.filter(s => s.booking_id === b.id).reduce((a, s) => a + s.seats, 0) }))
+    .filter(r => r.n > 0).sort(byPickup);
+  return { day, blocks, unseated, payer: id => (pay.get(id) || {}).v || null };
+}
+
+const DRV_HEAD = '<div class="hist-row drv-row head" aria-hidden="true">' +
+  '<span class="d-pkg">Destination</span><span class="d-name">Name</span><span class="d-phone">Phone</span>' +
+  '<span class="d-pax">Pax</span><span class="d-pickup">Pickup</span><span class="c-paid">Received</span>' +
+  '<span class="d-due">Remaining</span><span class="c-amount">Total</span><span class="d-note">Note</span></div>';
+
+/* one booking in one block: v = the vehicle (null in Unassigned), n = its seats
+   there (in Unassigned: travellers still without a seat), payer: see manifest() */
+function drvRow(b, n, v, payer) {
+  const m = bookingMoney(b), { phone } = bookingContact(b);
+  return '<div class="hist-row drv-row" data-id="' + esc(b.id) + '" data-v="' + esc(v ? v.id : '') + '" data-key="' + esc(b.id + '@' + (v ? v.id : '')) + '">' +
+    '<span class="cust d-pkg" data-label="Destination"><b>' + esc(b.package) + '</b></span>' +
+    '<span class="cust d-name" data-label="Name"><b>' + esc(b.name) + '</b>' +
+      (b.trip_type === 'private' ? '<span class="badge private">Private</span>' : '') + '</span>' +
+    '<span class="d-phone" data-label="Phone">' + (phone ? '<a href="' + esc(waLink(phone)) +
+      '" target="_blank" rel="noopener" title="Chat on WhatsApp">' + esc(phone) + '</a>' : '—') + '</span>' +
+    '<span class="d-pax" data-label="Pax">' + (v || n === paxOf(b) ? n : n + ' of ' + paxOf(b)) + '</span>' +
+    '<span class="d-pickup" data-label="Pickup">' + esc(b.pickup) + '</span>' +
+    moneyCell(b, 'paid', 'Received', m.paid) +
+    '<span class="amt d-due" data-label="Remaining">' + formatMoney(m.due, BOOKING_CUR) +
+      (payer && payer !== v ? '<small class="drv-muted">counted in ' + esc(payer.label) + '</small>' : '') + '</span>' +
+    moneyCell(b, 'amount', 'Total', m.total) +
+    '<span class="d-note" data-label="Note"><input type="text" data-f="note" maxlength="1000" value="' + esc(b.note || '') +
+      '" aria-label="Note for ' + esc(b.name) + '"></span></div>';
+}
+
+function renderDrivers() {
+  if ($('viewDrivers').hidden) return;          // drawn when shown (showView)
+  const note = html => '<div class="hist-empty dep-empty">' + html + '</div>';
+  const money = v => formatMoney(v, BOOKING_CUR);
+  const pair = (label, v) => '<span class="nw">' + label + ' ' + v + '</span>';
+  const count = (n, one, many) => '<span class="nw">' + n + ' ' + (n === 1 ? one : many) + '</span>';
+  let html;
+  if (!cloudReady()) html = note('The driver page needs the online database — add the Supabase keys to config.js.');
+  else if (!CLOUD.checked) html = note('Loading…');
+  else if (!CLOUD.user) html = note('Sign in to see the driver manifests.<br>' +
+    '<button type="button" class="btn btn-accent" data-act="signin">Sign in</button>');
+  else if (bookingsError || fleetError) html = note('Could not load the manifest: ' + esc(bookingsError || fleetError) +
+    '<br>Run supabase-setup.sql in the Supabase SQL Editor, then click Refresh.');
+  else if (!bookingsLoaded || !fleetLoaded) html = note('Loading…');
+  else {
+    drvDate = drvDate || bookings.map(b => b.travel_date).filter(d => d >= todayISO()).sort()[0] || todayISO();
+    const { day, blocks, unseated, payer } = manifest(drvDate);
+    const all = sumBookings(day);
+    const block = (title, info, sum, rows, empty) => '<section class="dep-day"><div class="bk-group">' +
+      '<div><h3 class="day">' + title + '</h3> ' + info + '</div>' +
+      '<div>' + pair('Received', money(sum.paid)) + ' · ' + pair('Remaining', '<b>' + money(sum.due) + '</b>') +
+        ' · ' + pair('Total', money(sum.total)) + '</div></div>' +
+      (rows.length ? DRV_HEAD + rows.join('') : '<p class="drv-empty">' + empty + '</p>') + '</section>';
+    html = !day.length ? note('No bookings on ' + esc(fmtDay(drvDate)) + '.') :
+      // the sheet's summary line for the date
+      '<section class="dep-day"><div class="bk-group"><div><h3 class="day">' + esc(fmtDay(drvDate)) + '</h3> ' +
+        count(day.length, 'booking', 'bookings') + ' · <b>' + count(all.pax, 'passenger', 'passengers') + '</b> · ' +
+        '<span class="nw">' + day.filter(b => b.trip_type === 'private').length + ' private</span></div>' +
+        '<div>' + pair('Received', money(all.paid)) + ' · ' + pair('Remaining', '<b>' + money(all.due) + '</b>') + '</div></div></section>' +
+      block('Unassigned', unseated.length ? count(unseated.reduce((a, r) => a + r.n, 0), 'traveller', 'travellers') + ' without a seat' : '',
+        sumBookings(unseated.filter(r => !payer(r.b.id)).map(r => r.b)),
+        unseated.map(r => drvRow(r.b, r.n, null, payer(r.b.id))), 'Everyone has a seat.') +
+      blocks.map(({ v, rows }) => {
+        const used = rows.reduce((a, r) => a + r.n, 0), over = used > v.capacity;
+        const info = [esc(v.plate || ''),
+          v.driver_name || v.driver_phone ? 'Driver: ' + esc(v.driver_name || '') + (v.driver_phone ? ' <a href="' +
+            esc(waLink(v.driver_phone)) + '" target="_blank" rel="noopener">' + esc(v.driver_phone) + '</a>' : '') : '',
+          '<span class="drv-seats' + (over ? ' over' : '') + '">Seats ' + used + ' of ' + v.capacity + (over ? ' — over capacity' : '') + '</span>',
+          v.active ? '' : 'not in use'].filter(Boolean).join(' · ');
+        return block(esc(v.label), info, sumBookings(rows.filter(r => payer(r.b.id) === v).map(r => r.b)),
+          rows.map(r => drvRow(r.b, r.n, v, payer(r.b.id))), 'No one in ' + esc(v.label) + ' yet.');
+      }).join('');
+  }
+  if (document.activeElement !== $('drvDate')) $('drvDate').value = drvDate;   // not while it is being typed in
+  setListHtml($('driversList'), html);
+}
+
+/* the Notes column, saved through booking_set_note() when the field is left */
+async function saveBookingNote(rowEl) {
+  const b = bookings.find(x => x.id === rowEl.dataset.id);
+  const note = rowEl.querySelector('[data-f="note"]').value.trim();
+  if (!b || note === (b.note || '')) return;
+  const { error } = await CLOUD.client.rpc('booking_set_note', { p_id: b.id, p_note: note });
+  if (error) { toast('Could not save the note: ' + error.message, 'warn'); renderDrivers(); return; }
+  b.note = note || null;
+  renderBookings();
+  toast((note ? 'Note saved for ' : 'Note cleared for ') + b.name + '.');
 }
 
 /* ============================================================
@@ -2688,7 +2879,10 @@ function initCloud() {
   CLOUD.client.auth.onAuthStateChange((event, session) => {
     CLOUD.user = (session && session.user) || null;
     CLOUD.checked = true;
-    if (event === 'SIGNED_OUT') { bookings = []; bookingsLoaded = false; bookingsError = ''; }
+    if (event === 'SIGNED_OUT') {
+      bookings = []; bookingsLoaded = false; bookingsError = '';
+      vehicles = []; seats = []; fleetLoaded = false; fleetError = '';
+    }
     updateAuthUI();
     if (event === 'SIGNED_IN' && CLOUD.user) {
       if (!ADMIN_EMAILS.length) {
@@ -3134,8 +3328,26 @@ function bindEvents() {
         'Booking link for “' + (p ? p.name : '') + '”, ' + fmtDay(btn.dataset.d) + ' copied.');
       return;
     }
+    if (btn.dataset.act === 'manifest') { drvDate = btn.dataset.d; goView('drivers'); return; }
     const row = btn.closest('.bk-row');
     if (row) handleBookingAction(row.dataset.id, btn.dataset.act);
+  });
+
+  /* driver page: money and notes save when their field is left, like Departures */
+  $('drvDate').addEventListener('change', () => { drvDate = $('drvDate').value; renderDrivers(); });
+  $('btnDrvRefresh').addEventListener('click', loadBookings);
+  $('driversList').addEventListener('focusout', e => {
+    const f = !renderingBookings && e.target.dataset.f, row = f && e.target.closest('.drv-row');
+    if (!row) return;
+    if (f === 'amount' || f === 'paid') saveBookingMoney(row);
+    else if (f === 'note') saveBookingNote(row);
+  });
+  $('driversList').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.matches('.drv-row input')) { e.preventDefault(); e.target.blur(); }
+  });
+  $('driversList').addEventListener('click', e => {
+    const btn = e.target.closest('[data-act]');
+    if (btn && btn.dataset.act === 'signin') openLogin();
   });
 
   /* packages catalog */
