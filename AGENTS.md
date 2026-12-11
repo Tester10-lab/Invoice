@@ -8,7 +8,7 @@ A no-build web app, deployed on Vercel, backed by Supabase.
 
 | File | Purpose |
 |---|---|
-| `index.html` | The whole app: Departures (home) + invoice editor. One file, ~130 KB. |
+| `index.html` | The whole app: Departures (home), Drivers (`#drivers`, the manifest per vehicle) and the invoice editor. One file, ~180 KB. |
 | `book.html` | Public guest booking form. Reached at `/b`. No login. |
 | `config.js` | Supabase URL, anon key, `window.ADMIN_EMAILS`. |
 | `supabase-setup.sql` | The entire schema and all policies. |
@@ -30,8 +30,9 @@ A no-build web app, deployed on Vercel, backed by Supabase.
 4. **Permissions live in the database, not the UI.** Admin is
    `public.is_admin()`, which reads `public.admin_emails`. Hiding a button is
    not security. Staff write through `security definer` functions
-   (`booking_set_payment`, `booking_set_status`); the tables themselves stay
-   admin-only for direct writes.
+   (`booking_set_payment`, `booking_set_note`, `booking_assign_seats`;
+   `booking_set_status` is admin-only); the tables themselves stay admin-only
+   for direct writes. `vehicles` is written directly, by admin only.
 5. **Postgres grants `EXECUTE` to `PUBLIC` by default, and Supabase also
    grants it to `anon` directly.** Every new `security definer` function must
    `revoke execute ... from public, anon;` then
@@ -59,6 +60,12 @@ A no-build web app, deployed on Vercel, backed by Supabase.
   `addEventListener` on an element before adding one.
 - Invoice terms and the Booking/Cancellation policies both print. Keep payment
   and refund wording in the policies only, or invoices contradict themselves.
+- The driver page offers the over-capacity override only when
+  `booking_assign_seats()` refuses with a message ending in `over capacity.`
+  Change that message and the page stops asking (it then just shows the
+  refusal). Every other seat rule is the database's alone.
+- An upsert checks NOT NULL before it finds the existing row, so a partial
+  row (say `{ id, active }`) fails. Send the whole `vehicles` row.
 
 ## Conventions
 
