@@ -41,6 +41,12 @@ dt{color:var(--muted)} dd{margin:0;font-weight:600;min-width:0;overflow-wrap:any
 .opt{font-weight:400;color:var(--muted)}
 .field-msg{margin:6px 0 0;font-size:12.5px;color:var(--accent-ink)}
 .field-note{margin:6px 0 0;font-size:12.5px;color:var(--muted)}
+.pay-box{background:var(--teal-50);border:1px solid var(--line);border-radius:9px;
+  padding:11px 13px;margin:0 0 14px;font-size:13.5px}
+.pay-box .row{display:flex;justify-content:space-between;gap:12px}
+.pay-box .due{font-weight:800;color:var(--accent-ink);border-top:1px solid var(--line);
+  margin-top:6px;padding-top:6px}
+.pay-box .settled{font-weight:800;color:var(--ok)}
 .prior{background:#e2f4eb;border:1px solid #bfe3d0;color:#14533a;padding:11px 13px;
   border-radius:9px;font-size:13px;margin-bottom:18px}
 .prior a{color:#0e5663;font-weight:700}
@@ -127,6 +133,8 @@ dt{color:var(--muted)} dd{margin:0;font-weight:600;min-width:0;overflow-wrap:any
       <dt>Room</dt><dd id="sRoom"></dd>
       <dt>Pick-up</dt><dd id="sPickup"></dd>
     </dl>
+    <div class="pay-box" id="sPay" hidden></div>
+    <p class="field-note" id="sCallNote" hidden>Your driver will call you before departure to confirm the pick-up time.</p>
     <p class="hint">Save this link to check your departure status anytime:<br><span id="sLink"></span></p>
     <button type="button" class="btn-sec" id="sCopy">Copy my booking link</button>
   </section>
@@ -224,6 +232,20 @@ async function showStatus(id) {
   $('sPax').textContent = b.pax ?? '—';
   $('sRoom').textContent = ROOMS[b.room_type] || '—';
   $('sPickup').textContent = b.pickup;
+  /* what is still to pay */
+  const total = Number(b.amount) || 0, paid = Number(b.paid) || 0;
+  const due = Math.round((total - paid) * 100) / 100;
+  if (total > 0) {
+    $('sPay').innerHTML =
+      '<div class="row"><span>Total</span><span>' + money(total) + '</span></div>' +
+      '<div class="row"><span>Received</span><span>' + money(paid) + '</span></div>' +
+      (due > 0
+        ? '<div class="row due"><span>Remaining</span><span>' + money(due) + '</span></div>'
+        : '<div class="row settled"><span>Fully paid</span><span>\u2713</span></div>');
+    $('sPay').hidden = false;
+  }
+  $('sCallNote').hidden = !fixed;
+
   $('sLink').textContent = location.href;
   rememberBooking({ id: id, package: b.package, travel_date: b.travel_date });
   $('sCopy').addEventListener('click', () => {

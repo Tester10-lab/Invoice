@@ -347,11 +347,16 @@ alter table public.bookings add constraint bookings_reachable check (phone is no
 -- unguessable id, read-only, no contact and no money.
 -- It returns a table, and `create or replace` cannot change the columns of
 -- an existing table-returning function, so drop it and create it again.
+-- amount and paid are shown to the guest on their own status link so they can
+-- see what is still to pay. No other booking's figures are reachable: the id
+-- is an unguessable uuid and the function takes exactly one.
 drop function if exists public.booking_status(uuid);
 create function public.booking_status(p_id uuid)
-returns table (name text, package text, travel_date date, pickup text, status text, pax int, room_type text)
+returns table (name text, package text, travel_date date, pickup text, status text,
+               pax int, room_type text, amount numeric, paid numeric)
 language sql stable security definer set search_path = public as $$
-  select b.name, b.package, b.travel_date, b.pickup, b.status, b.pax, b.room_type
+  select b.name, b.package, b.travel_date, b.pickup, b.status, b.pax, b.room_type,
+         b.amount, b.paid
   from public.bookings b where b.id = p_id
 $$;
 grant execute on function public.booking_status(uuid) to anon, authenticated;
