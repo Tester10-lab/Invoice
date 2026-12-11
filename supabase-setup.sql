@@ -229,8 +229,9 @@ drop policy if exists "guest_insert_booking" on public.bookings;
 drop policy if exists "staff_read_bookings"  on public.bookings;
 drop policy if exists "admin_all_bookings"   on public.bookings;
 
--- anyone can submit: policy "guest_insert_booking" is created below, once
--- the amount/paid columns exist (a new booking must start unpaid).
+-- anyone can submit: policy "guest_insert_booking" is created at the end of
+-- this file, once every column it pins exists (a new booking must start
+-- unpaid, as an enquiry, with no staff note).
 create policy "staff_read_bookings" on public.bookings
   for select to authenticated using (true);
 create policy "admin_all_bookings" on public.bookings
@@ -260,13 +261,8 @@ alter table public.bookings
   add constraint bookings_amounts_sane
   check (amount >= 0 and paid >= 0 and paid <= amount);
 
--- Anyone (guest form) can submit, but only as a new, unpaid enquiry:
--- they cannot self-confirm, and cannot arrive already marked as paid.
--- Money is recorded by staff through booking_set_payment() below.
-drop policy if exists "guest_insert_booking" on public.bookings;
-create policy "guest_insert_booking" on public.bookings
-  for insert to anon, authenticated
-  with check (status = 'enquiry' and amount = 0 and paid = 0);
+-- The guest form's insert policy ("guest_insert_booking") is at the end of
+-- this file: it also pins the staff note, added there.
 
 create index if not exists bookings_travel_date_idx on public.bookings (travel_date);
 
@@ -294,10 +290,11 @@ begin
   if not found then raise exception 'Booking not found.'; end if;
 end $$;
 
--- Postgres grants EXECUTE to PUBLIC by default, which would hand these to
--- anonymous visitors. Take that back, then grant only to signed-in users.
-revoke execute on function public.booking_set_payment(uuid, numeric, numeric) from public;
-revoke execute on function public.booking_set_status(uuid, text)              from public;
+-- Postgres grants EXECUTE to PUBLIC by default, and Supabase also grants it
+-- to anon directly, so either would hand these to anonymous visitors. Take
+-- both back, then grant only to signed-in users.
+revoke execute on function public.booking_set_payment(uuid, numeric, numeric) from public, anon;
+revoke execute on function public.booking_set_status(uuid, text)              from public, anon;
 grant  execute on function public.booking_set_payment(uuid, numeric, numeric) to authenticated;
 grant  execute on function public.booking_set_status(uuid, text)              to authenticated;
 
@@ -343,8 +340,8 @@ alter table public.bookings add constraint bookings_email_len check (length(emai
 alter table public.bookings drop constraint if exists bookings_reachable;
 alter table public.bookings add constraint bookings_reachable check (phone is not null or contact is not null);
 
--- "guest_insert_booking" (above) pins only status, amount and paid, so the
--- guest form may send room_type, phone and email: none is money or status.
+-- "guest_insert_booking" (at the end) pins status, amount, paid and note, so
+-- the guest form may send room_type, phone and email: none is money or status.
 
 -- The guest's own status link (book.html?id=<uuid>): one booking by its
 -- unguessable id, read-only, no contact and no money.
@@ -358,3 +355,172 @@ language sql stable security definer set search_path = public as $$
   from public.bookings b where b.id = p_id
 $$;
 grant execute on function public.booking_status(uuid) to anon, authenticated;
+
+-- ============================================================
+-- Driver page: vehicles, seats, private tours and notes — re-runnable.
+-- A booking can span jeeps, so its seats are counts per vehicle. The seat
+-- rules span rows, so they live in booking_assign_seats() below; nobody
+-- writes booking_seats directly.
+-- ============================================================
+create table if not exists public.vehicles (
+  id           uuid primary key default gen_random_uuid(),
+  label        text not null,                  -- "Jeep 1"
+  driver_name  text,
+  driver_phone text,
+  plate        text,
+  capacity     int not null default 8 check (capacity between 1 and 60),
+  active       boolean not null default true,
+  created_at   timestamptz not null default now()
+);
+
+create table if not exists public.booking_seats (
+  booking_id  uuid not null references public.bookings(id) on delete cascade,
+  vehicle_id  uuid not null references public.vehicles(id) on delete cascade,
+  travel_date date not null,                   -- the booking's; kept in step below
+  seats       int not null check (seats > 0),
+  primary key (booking_id, vehicle_id)
+);
+create index if not exists booking_seats_date_idx on public.booking_seats (travel_date);
+
+-- group = shares a jeep, priced per person; private = the whole jeep
+alter table public.bookings add column if not exists trip_type text not null default 'group';
+alter table public.bookings drop constraint if exists bookings_trip_type_check;
+alter table public.bookings add constraint bookings_trip_type_check
+  check (trip_type in ('group', 'private'));
+-- the sheet's Notes column, written by staff through booking_set_note()
+alter table public.bookings add column if not exists note text;
+-- a private tour's price for the whole vehicle; 0 = price on request
+alter table public.tour_packages add column if not exists private_price numeric not null default 0;
+
+-- Anyone (guest form) can submit, but only as a new, unpaid enquiry with no
+-- note: no self-confirming, no money, nothing written in staff's name.
+-- Staff record money and notes through the functions in this file.
+drop policy if exists "guest_insert_booking" on public.bookings;
+create policy "guest_insert_booking" on public.bookings
+  for insert to anon, authenticated
+  with check (status = 'enquiry' and amount = 0 and paid = 0 and note is null);
+
+-- Signed-in users read vehicles and seats; only admin changes vehicles.
+-- booking_seats has no write policy at all: seats change only through
+-- booking_assign_seats(), which applies the rules.
+alter table public.vehicles      enable row level security;
+alter table public.booking_seats enable row level security;
+drop policy if exists "staff_vehicles_read" on public.vehicles;
+drop policy if exists "admin_vehicles_all"  on public.vehicles;
+drop policy if exists "staff_seats_read"    on public.booking_seats;
+create policy "staff_vehicles_read" on public.vehicles
+  for select to authenticated using (true);
+create policy "admin_vehicles_all" on public.vehicles
+  for all to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+create policy "staff_seats_read" on public.booking_seats
+  for select to authenticated using (true);
+
+-- Seat a booking in a vehicle. p_seats is that booking's seat count in that
+-- vehicle, 0 takes it out. Rules:
+--   * a booking's seats across all vehicles never exceed its PAX
+--   * a vehicle's seats on its date stay within capacity, unless
+--     p_allow_over_capacity, and even then at most capacity + 4
+--   * a vehicle carrying a private booking carries no one else
+-- The booking and vehicle rows are locked first, so two people seating at
+-- once cannot both take the last seat.
+create or replace function public.booking_assign_seats(
+  p_booking_id uuid, p_vehicle_id uuid, p_seats int, p_allow_over_capacity boolean default false)
+returns void language plpgsql security definer set search_path = public as $$
+declare
+  b public.bookings;
+  v public.vehicles;
+  elsewhere int;     -- this booking's seats in other vehicles
+  mine int;          -- this booking's seats in this vehicle now
+  taken int;         -- other bookings' seats in this vehicle that day
+  o record;          -- another booking in this vehicle that day
+begin
+  if auth.uid() is null then raise exception 'Sign in first.'; end if;
+  if p_seats is null or p_seats < 0 then raise exception 'Seats must be 0 or more.'; end if;
+  select * into b from public.bookings where id = p_booking_id for update;
+  if not found then raise exception 'Booking not found.'; end if;
+  select * into v from public.vehicles where id = p_vehicle_id for update;
+  if not found then raise exception 'Vehicle not found.'; end if;
+
+  if p_seats = 0 then
+    delete from public.booking_seats where booking_id = b.id and vehicle_id = v.id;
+    return;
+  end if;
+
+  select coalesce(sum(seats), 0) into elsewhere from public.booking_seats
+    where booking_id = b.id and vehicle_id <> v.id;
+  if elsewhere + p_seats > b.pax then
+    raise exception '%', case when elsewhere = 0
+      then format('%s has %s PAX, so %s seats is too many.', b.name, b.pax, p_seats)
+      else format('%s has %s PAX and %s already sit in another vehicle, so at most %s here.',
+                  b.name, b.pax, elsewhere, b.pax - elsewhere) end;
+  end if;
+
+  select s.booking_id, x.name, x.trip_type into o
+    from public.booking_seats s join public.bookings x on x.id = s.booking_id
+    where s.vehicle_id = v.id and s.travel_date = b.travel_date and s.booking_id <> b.id
+      and (b.trip_type = 'private' or x.trip_type = 'private')
+    order by x.name limit 1;
+  if found then
+    raise exception '%', case when b.trip_type = 'private'
+      then format('%s is a private tour, but %s already rides in %s that day.', b.name, o.name, v.label)
+      else format('%s carries the private tour of %s that day: no one else can join it.', v.label, o.name) end;
+  end if;
+
+  select coalesce(sum(seats) filter (where booking_id = b.id), 0),
+         coalesce(sum(seats) filter (where booking_id <> b.id), 0)
+    into mine, taken
+    from public.booking_seats where vehicle_id = v.id and travel_date = b.travel_date;
+  if p_seats > mine then            -- taking seats out is always allowed
+    if not v.active then
+      raise exception '% is not in use. Reactivate it under Vehicles first.', v.label;
+    end if;
+    if taken + p_seats > v.capacity + 4 then
+      raise exception '% can carry at most % (% seats + 4).', v.label, v.capacity + 4, v.capacity;
+    end if;
+    if taken + p_seats > v.capacity and not coalesce(p_allow_over_capacity, false) then
+      raise exception '% would carry % of % seats: over capacity.', v.label, taken + p_seats, v.capacity;
+    end if;
+  end if;
+
+  insert into public.booking_seats (booking_id, vehicle_id, travel_date, seats)
+  values (b.id, v.id, b.travel_date, p_seats)
+  on conflict (booking_id, vehicle_id)
+  do update set seats = excluded.seats, travel_date = excluded.travel_date;
+end $$;
+
+-- A booking that moves to another date, changes trip type or drops below
+-- its seated count goes back to Unassigned: its old seats no longer fit.
+-- (Security definer: nobody else may delete from booking_seats.)
+create or replace function public.booking_seats_release() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.travel_date is distinct from old.travel_date
+     or new.trip_type is distinct from old.trip_type
+     or new.pax < (select coalesce(sum(seats), 0) from public.booking_seats where booking_id = new.id) then
+    delete from public.booking_seats where booking_id = new.id;
+  end if;
+  return null;
+end $$;
+drop trigger if exists bookings_release_seats on public.bookings;
+create trigger bookings_release_seats after update of travel_date, trip_type, pax on public.bookings
+  for each row execute function public.booking_seats_release();
+
+-- Staff (and admin) write the Notes column; empty clears it.
+create or replace function public.booking_set_note(p_id uuid, p_note text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'Sign in first.'; end if;
+  if length(p_note) > 1000 then raise exception 'A note can be at most 1000 characters.'; end if;
+  update public.bookings set note = nullif(btrim(p_note), '') where id = p_id;
+  if not found then raise exception 'Booking not found.'; end if;
+end $$;
+
+-- Postgres grants EXECUTE to PUBLIC and Supabase to anon: take both back,
+-- then grant only to signed-in users. (A trigger function is never called
+-- directly, so it gets no grant.)
+revoke execute on function public.booking_assign_seats(uuid, uuid, int, boolean) from public, anon;
+revoke execute on function public.booking_set_note(uuid, text)                     from public, anon;
+revoke execute on function public.booking_seats_release()                          from public, anon;
+grant  execute on function public.booking_assign_seats(uuid, uuid, int, boolean) to authenticated;
+grant  execute on function public.booking_set_note(uuid, text)                     to authenticated;

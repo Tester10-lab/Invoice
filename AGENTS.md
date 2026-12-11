@@ -32,12 +32,17 @@ A no-build web app, deployed on Vercel, backed by Supabase.
    not security. Staff write through `security definer` functions
    (`booking_set_payment`, `booking_set_status`); the tables themselves stay
    admin-only for direct writes.
-5. **Postgres grants `EXECUTE` to `PUBLIC` by default.** Every new
-   `security definer` function must `revoke execute ... from public;` then
+5. **Postgres grants `EXECUTE` to `PUBLIC` by default, and Supabase also
+   grants it to `anon` directly.** Every new `security definer` function must
+   `revoke execute ... from public, anon;` then
    `grant execute ... to authenticated;` — otherwise anonymous visitors on the
-   guest form can call it.
-6. **A guest can never set money or status.** `book.html` submits an enquiry
-   with amount 0 and paid 0. The insert policy enforces it.
+   guest form can call it. (`from public` alone was checked against the live
+   project: the guest key could still run `booking_set_status`.) Keep the
+   `auth.uid()` / `is_admin()` check inside the function as well.
+6. **A guest can never set money, status or a staff note.** `book.html`
+   submits an enquiry with amount 0, paid 0 and no note. The insert policy
+   enforces it. Seats (`booking_seats`) have no write policy at all: they
+   change only through `booking_assign_seats()`.
 
 ## Traps already hit here
 
