@@ -597,7 +597,7 @@ body:not([data-view="invoice"]) .inv-only{display:none !important}
    a row is the sheet's columns for one booking in that block */
 #drvDate{padding:6px 9px;border:1px solid var(--line);border-radius:8px;font:inherit;color:var(--ink);background:#fff}
 .drv-row{
-  grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) 132px 84px minmax(0,1fr) 100px 112px 100px minmax(0,1.3fr);
+  grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) 132px 100px minmax(0,1fr) 100px 112px 100px minmax(0,1.3fr);
   grid-template-areas:"pkg name phone pax pickup paid due amount note";
 }
 .drv-row .d-pkg{grid-area:pkg}       .drv-row .d-name{grid-area:name}   .drv-row .d-phone{grid-area:phone}
@@ -609,11 +609,18 @@ body:not([data-view="invoice"]) .inv-only{display:none !important}
 #driversList a{color:var(--teal)}
 .drv-row .d-phone a{overflow-wrap:anywhere}
 .drv-row .badge{margin-top:2px}
-.drv-row .d-note input{
-  width:100%;padding:5px 6px;border:1px solid var(--line);border-radius:6px;
-  font:inherit;font-size:12px;color:var(--ink);background:#fff;
+.drv-row .d-note input,.drv-row .d-pax input,.drv-assign input,.drv-assign select{
+  padding:5px 6px;border:1px solid var(--line);border-radius:6px;
+  font:inherit;font-size:12px;font-weight:400;color:var(--ink);background:#fff;
 }
-.drv-row .d-note input:focus{outline:none;border-color:var(--teal);box-shadow:0 0 0 2px rgba(14,86,99,.14)}
+.drv-row .d-note input{width:100%}
+.drv-row .d-pax{white-space:nowrap}
+.drv-row .d-pax input,.drv-assign input{width:54px}
+.drv-row .d-pax .mini-btn{margin-left:4px;padding:4px 8px}
+.drv-row input:focus,.drv-row select:focus{outline:none;border-color:var(--teal);box-shadow:0 0 0 2px rgba(14,86,99,.14)}
+/* Unassigned: "Seat [n] in [vehicle] Assign" under the row */
+.drv-assign{grid-column:1 / -1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;color:var(--muted)}
+.drv-assign select{max-width:100%}
 .drv-muted{display:block;color:var(--muted);font-size:11px;font-weight:400}
 .drv-seats.over{color:var(--danger);font-weight:700}
 .drv-empty{padding:4px 8px 14px;color:var(--muted);font-size:12.5px}
@@ -2454,6 +2461,8 @@ async function handleBookingAction(id, act) {
 let vehicles = [], seats = [];
 let fleetLoaded = false, fleetError = '';
 let drvDate = '';            // the date shown; '' = the next date with bookings
+let drvSuggest = false;      // Auto-fill on: Unassigned rows show a suggested vehicle
+let drvBusy = false;         // a seat change is being saved
 
 async function loadFleet() {
   let v, s;
@@ -2501,8 +2510,9 @@ const DRV_HEAD = '<div class="hist-row drv-row head" aria-hidden="true">' +
   '<span class="d-due">Remaining</span><span class="c-amount">Total</span><span class="d-note">Note</span></div>';
 
 /* one booking in one block: v = the vehicle (null in Unassigned), n = its seats
-   there (in Unassigned: travellers still without a seat), payer: see manifest() */
-function drvRow(b, n, v, payer) {
+   there (in Unassigned: travellers still without a seat), payer: see manifest(),
+   assign: in Unassigned, the controls that give it seats */
+function drvRow(b, n, v, payer, assign = '') {
   const m = bookingMoney(b), { phone } = bookingContact(b);
   return '<div class="hist-row drv-row" data-id="' + esc(b.id) + '" data-v="' + esc(v ? v.id : '') + '" data-key="' + esc(b.id + '@' + (v ? v.id : '')) + '">' +
     '<span class="cust d-pkg" data-label="Destination"><b>' + esc(b.package) + '</b></span>' +
@@ -2510,14 +2520,19 @@ function drvRow(b, n, v, payer) {
       (b.trip_type === 'private' ? '<span class="badge private">Private</span>' : '') + '</span>' +
     '<span class="d-phone" data-label="Phone">' + (phone ? '<a href="' + esc(waLink(phone)) +
       '" target="_blank" rel="noopener" title="Chat on WhatsApp">' + esc(phone) + '</a>' : '—') + '</span>' +
-    '<span class="d-pax" data-label="Pax">' + (v || n === paxOf(b) ? n : n + ' of ' + paxOf(b)) + '</span>' +
+    '<span class="d-pax" data-label="Pax">' + (v
+      ? '<input type="number" min="0" max="' + paxOf(b) + '" step="1" data-f="seats" value="' + n + '" ' +
+          'aria-label="Seats in ' + esc(v.label) + ' for ' + esc(b.name) + '">' +
+        '<button type="button" class="mini-btn danger" data-act="unseat" title="Take out of ' + esc(v.label) + '" ' +
+          'aria-label="Take ' + esc(b.name) + ' out of ' + esc(v.label) + '">×</button>'
+      : n === paxOf(b) ? n : n + ' of ' + paxOf(b)) + '</span>' +
     '<span class="d-pickup" data-label="Pickup">' + esc(b.pickup) + '</span>' +
     moneyCell(b, 'paid', 'Received', m.paid) +
     '<span class="amt d-due" data-label="Remaining">' + formatMoney(m.due, BOOKING_CUR) +
       (payer && payer !== v ? '<small class="drv-muted">counted in ' + esc(payer.label) + '</small>' : '') + '</span>' +
     moneyCell(b, 'amount', 'Total', m.total) +
     '<span class="d-note" data-label="Note"><input type="text" data-f="note" maxlength="1000" value="' + esc(b.note || '') +
-      '" aria-label="Note for ' + esc(b.name) + '"></span></div>';
+      '" aria-label="Note for ' + esc(b.name) + '"></span>' + assign + '</div>';
 }
 
 function renderDrivers() {
@@ -2538,11 +2553,30 @@ function renderDrivers() {
     drvDate = drvDate || bookings.map(b => b.travel_date).filter(d => d >= todayISO()).sort()[0] || todayISO();
     const { day, blocks, unseated, payer } = manifest(drvDate);
     const all = sumBookings(day);
-    const block = (title, info, sum, rows, empty) => '<section class="dep-day"><div class="bk-group">' +
+    const block = (title, info, sum, rows, empty, tools) => '<section class="dep-day"><div class="bk-group">' +
       '<div><h3 class="day">' + title + '</h3> ' + info + '</div>' +
       '<div>' + pair('Received', money(sum.paid)) + ' · ' + pair('Remaining', '<b>' + money(sum.due) + '</b>') +
-        ' · ' + pair('Total', money(sum.total)) + '</div></div>' +
+        ' · ' + pair('Total', money(sum.total)) + '</div>' +
+      (tools ? '<div class="day-links">' + tools + '</div>' : '') + '</div>' +
       (rows.length ? DRV_HEAD + rows.join('') : '<p class="drv-empty">' + empty + '</p>') + '</section>';
+    // Unassigned rows: seat n of them in a chosen vehicle (Auto-fill pre-chooses)
+    const inUse = blocks.filter(x => x.v.active);
+    const sug = drvSuggest ? suggestSeats(inUse, unseated) : new Map();
+    const option = ({ v, rows }, sel) => '<option value="' + esc(v.id) + '"' + (sel === v ? ' selected' : '') + '>' +
+      esc(v.label) + ' — ' + (rows.some(r => r.b.trip_type === 'private') ? 'private tour'
+        : Math.max(v.capacity - rows.reduce((a, r) => a + r.n, 0), 0) + ' free') + '</option>';
+    const assign = ({ b, n }) => '<div class="drv-assign">' + (!inUse.length
+      ? 'No vehicles yet — an admin adds them under Vehicles.'
+      : 'Seat <input type="number" min="1" max="' + n + '" step="1" data-f="seats" value="' + n + '" aria-label="Seats to give ' + esc(b.name) + '">' +
+        ' in <select data-f="vehicle" aria-label="Vehicle for ' + esc(b.name) + '"><option value="">Vehicle…</option>' +
+        inUse.map(x => option(x, sug.get(b.id))).join('') + '</select>' +
+        '<button type="button" class="mini-btn add" data-act="assign">Assign</button>' +
+        (drvSuggest && !sug.has(b.id) ? '<span>' + (b.trip_type === 'private' ? 'No empty vehicle has ' + n + ' seats'
+          : 'No vehicle can take all ' + n) + ' — choose by hand.</span>' : '')) + '</div>';
+    const tools = !unseated.length || !inUse.length ? '' : drvSuggest
+      ? '<button type="button" class="mini-btn add" data-act="assignall">Assign all chosen</button>' +
+        '<button type="button" class="mini-btn" data-act="nosuggest">Clear suggestions</button>'
+      : '<button type="button" class="mini-btn" data-act="suggest" title="Suggest a vehicle for each group: whole groups only, never over capacity">Auto-fill</button>';
     html = !day.length ? note('No bookings on ' + esc(fmtDay(drvDate)) + '.') :
       // the sheet's summary line for the date
       '<section class="dep-day"><div class="bk-group"><div><h3 class="day">' + esc(fmtDay(drvDate)) + '</h3> ' +
@@ -2551,7 +2585,7 @@ function renderDrivers() {
         '<div>' + pair('Received', money(all.paid)) + ' · ' + pair('Remaining', '<b>' + money(all.due) + '</b>') + '</div></div></section>' +
       block('Unassigned', unseated.length ? count(unseated.reduce((a, r) => a + r.n, 0), 'traveller', 'travellers') + ' without a seat' : '',
         sumBookings(unseated.filter(r => !payer(r.b.id)).map(r => r.b)),
-        unseated.map(r => drvRow(r.b, r.n, null, payer(r.b.id))), 'Everyone has a seat.') +
+        unseated.map(r => drvRow(r.b, r.n, null, payer(r.b.id), assign(r))), 'Everyone has a seat.', tools) +
       blocks.map(({ v, rows }) => {
         const used = rows.reduce((a, r) => a + r.n, 0), over = used > v.capacity;
         const info = [esc(v.plate || ''),
@@ -2577,6 +2611,85 @@ async function saveBookingNote(rowEl) {
   b.note = note || null;
   renderBookings();
   toast((note ? 'Note saved for ' : 'Note cleared for ') + b.name + '.');
+}
+
+/* Auto-fill: a vehicle for each booking still without a seat, whole groups
+   only: never split, never over capacity. Private tours first, each into an
+   empty vehicle; then the largest groups, each into the tightest fit. A group
+   already part-seated joins the rest of it when there is room. Only a
+   suggestion: nothing is saved until Assign.
+   inUse: manifest() blocks of active vehicles. Returns booking id -> vehicle. */
+function suggestSeats(inUse, unseated) {
+  const room = inUse.map(({ v, rows }) => ({ v, free: v.capacity - rows.reduce((a, r) => a + r.n, 0),
+    who: new Set(rows.map(r => r.b.id)), priv: rows.some(r => r.b.trip_type === 'private') }));
+  const out = new Map();
+  [...unseated].sort((a, b) => (b.b.trip_type === 'private') - (a.b.trip_type === 'private') || b.n - a.n)
+    .forEach(({ b, n }) => {
+      const priv = b.trip_type === 'private';
+      const fits = room.filter(r => r.free >= n && (r.who.has(b.id) || (priv ? !r.who.size : !r.priv)));
+      const pick = fits.find(r => r.who.has(b.id)) || fits.sort((x, y) => x.free - y.free)[0];
+      if (!pick) return;
+      out.set(b.id, pick.v);
+      pick.free -= n; pick.who.add(b.id); pick.priv = pick.priv || priv;
+    });
+  return out;
+}
+
+/* booking b gets n seats in vehicle v (0 = back to Unassigned) through
+   booking_assign_seats(), which has the last word on every rule. Its one
+   rule a person may overrule is "…: over capacity." (up to capacity + 4):
+   then it asks, and sends again with the override. */
+async function assignSeats(b, v, n) {
+  const send = override => CLOUD.client.rpc('booking_assign_seats',
+    { p_booking_id: b.id, p_vehicle_id: v.id, p_seats: n, p_allow_over_capacity: override });
+  let { error } = await send(false);
+  if (error && /over capacity\.$/.test(error.message)) {
+    if (!confirm(error.message + '\nSeat ' + b.name + ' there anyway?')) { renderDrivers(); return false; }
+    ({ error } = await send(true));
+  }
+  if (error) { toast(error.message); renderDrivers(); return false; }
+  seats = seats.filter(s => s.booking_id !== b.id || s.vehicle_id !== v.id);
+  if (n) seats.push({ booking_id: b.id, vehicle_id: v.id, travel_date: b.travel_date, seats: n });
+  renderDrivers();
+  toast(n ? b.name + ': ' + n + (n === 1 ? ' seat' : ' seats') + ' in ' + v.label + '.' : b.name + ' is back in Unassigned.');
+  return true;
+}
+/* one seat change at a time, in the order they were asked for */
+async function drvTask(f) {
+  if (drvBusy) return;
+  drvBusy = true;
+  try { await f(); } finally { drvBusy = false; }
+}
+/* the seats field of a vehicle row, saved when it is left */
+function saveSeatCount(row) {
+  const b = bookings.find(x => x.id === row.dataset.id), v = vehicles.find(x => x.id === row.dataset.v);
+  const raw = row.querySelector('.d-pax [data-f="seats"]').value, n = raw === '' ? NaN : Number(raw);
+  if (!b || !v || n === seatOf(b.id, v.id)) return;
+  if (!Number.isInteger(n) || n < 0) { toast('Seats must be a whole number; 0 takes ' + b.name + ' out.'); renderDrivers(); return; }
+  return assignSeats(b, v, n);
+}
+/* what an Unassigned row asks for: n more seats for booking b in vehicle v */
+function rowChoice(row) {
+  return { b: bookings.find(x => x.id === row.dataset.id),
+    v: vehicles.find(x => x.id === row.querySelector('[data-f="vehicle"]').value),
+    n: Number(row.querySelector('.drv-assign [data-f="seats"]').value) };
+}
+async function assignChoice({ b, v, n }) {
+  if (!b) return false;
+  if (!v) { toast('Choose a vehicle for ' + b.name + ' first.'); return false; }
+  if (!Number.isInteger(n) || n < 1) { toast('Seats must be a whole number, 1 or more.'); return false; }
+  return assignSeats(b, v, seatOf(b.id, v.id) + n);     // on top of any seats it has there
+}
+/* every Unassigned row with a vehicle chosen, one after another; stops at a refusal */
+async function assignAllChosen() {
+  const picks = [...$('driversList').querySelectorAll('.drv-assign')]
+    .map(el => rowChoice(el.closest('.drv-row'))).filter(c => c.v);
+  if (!picks.length) { toast('Choose a vehicle in at least one row first.'); return; }
+  let done = 0;
+  for (const c of picks) { if (!(await assignChoice(c))) return; done++; }
+  drvSuggest = false;
+  renderDrivers();
+  toast(done === 1 ? '1 booking seated.' : done + ' bookings seated.');
 }
 
 /* ============================================================
@@ -3328,26 +3441,39 @@ function bindEvents() {
         'Booking link for “' + (p ? p.name : '') + '”, ' + fmtDay(btn.dataset.d) + ' copied.');
       return;
     }
-    if (btn.dataset.act === 'manifest') { drvDate = btn.dataset.d; goView('drivers'); return; }
+    if (btn.dataset.act === 'manifest') { drvDate = btn.dataset.d; drvSuggest = false; goView('drivers'); return; }
     const row = btn.closest('.bk-row');
     if (row) handleBookingAction(row.dataset.id, btn.dataset.act);
   });
 
   /* driver page: money and notes save when their field is left, like Departures */
-  $('drvDate').addEventListener('change', () => { drvDate = $('drvDate').value; renderDrivers(); });
+  $('drvDate').addEventListener('change', () => { drvDate = $('drvDate').value; drvSuggest = false; renderDrivers(); });
   $('btnDrvRefresh').addEventListener('click', loadBookings);
   $('driversList').addEventListener('focusout', e => {
     const f = !renderingBookings && e.target.dataset.f, row = f && e.target.closest('.drv-row');
     if (!row) return;
     if (f === 'amount' || f === 'paid') saveBookingMoney(row);
     else if (f === 'note') saveBookingNote(row);
+    else if (f === 'seats' && row.dataset.v) drvTask(() => saveSeatCount(row));   // Unassigned seats wait for Assign
   });
   $('driversList').addEventListener('keydown', e => {
-    if (e.key === 'Enter' && e.target.matches('.drv-row input')) { e.preventDefault(); e.target.blur(); }
+    if (e.key !== 'Enter' || !e.target.matches('.drv-row input')) return;
+    e.preventDefault();
+    if (e.target.closest('.drv-assign')) drvTask(() => assignChoice(rowChoice(e.target.closest('.drv-row'))));
+    else e.target.blur();
   });
   $('driversList').addEventListener('click', e => {
     const btn = e.target.closest('[data-act]');
-    if (btn && btn.dataset.act === 'signin') openLogin();
+    if (!btn) return;
+    const act = btn.dataset.act, row = btn.closest('.drv-row');
+    if (act === 'signin') openLogin();
+    else if (act === 'suggest' || act === 'nosuggest') { drvSuggest = act === 'suggest'; renderDrivers(); }
+    else if (act === 'assign') drvTask(() => assignChoice(rowChoice(row)));
+    else if (act === 'assignall') drvTask(assignAllChosen);
+    else if (act === 'unseat') {
+      const b = bookings.find(x => x.id === row.dataset.id), v = vehicles.find(x => x.id === row.dataset.v);
+      if (b && v) drvTask(() => assignSeats(b, v, 0));
+    }
   });
 
   /* packages catalog */
