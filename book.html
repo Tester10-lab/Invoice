@@ -95,6 +95,11 @@ dt{color:var(--muted)} dd{margin:0;font-weight:600;min-width:0;overflow-wrap:any
       <input id="fEmail" type="email" maxlength="254" autocomplete="email"></div>
     <div class="field"><label for="fPackage">Package</label>
       <select id="fPackage" required><option value="">Loading packages…</option></select></div>
+    <div class="field"><label for="fType">Trip type</label>
+      <select id="fType" required>
+        <option value="group" selected>Join a group departure (per person)</option>
+        <option value="private">Private tour — whole jeep for my group</option>
+      </select></div>
     <div class="field"><label for="fRoom">Room type</label>
       <select id="fRoom" required><option value="sharing">Sharing basis (3-5 people per room) — included</option></select>
       <p class="field-msg" id="fRoomMsg" role="alert" hidden>A single room is for one traveller. For 2 or more travellers, please choose Couple or Sharing.</p>
@@ -235,7 +240,7 @@ async function showForm() {
   showPriorBookings();
   $('fDate').min = today;
   const { data, error } = await db.from('tour_packages')
-    .select('id, name, duration, dates, price, couple_extra, single_extra').order('sort_order');
+    .select('id, name, duration, dates, price, couple_extra, single_extra, private_price').order('sort_order');
   if (error) return fail('Could not load packages: ' + why(error) + '. Please try again later.');
   const pkgs = data || [];
   const label = p => p.name + (p.duration ? ' — ' + p.duration : '') +
@@ -262,16 +267,27 @@ async function showForm() {
     return !bad;
   }
 
-  /* (price + room supplement) per person × travellers, recalculated on every change */
+  /* (price + room supplement) per person × travellers, recalculated on every change.
+     A private tour is one price for the whole jeep, plus any room supplement per person. */
   function showPrice() {
     const p = pkgs[$('fPackage').value];
     const unit = p ? Number(p.price) || 0 : 0;
     const extra = roomExtra(p, $('fRoom').value), pp = unit + extra;
     const pax = Math.max(1, Math.min(50, Number($('fPax').value) || 1));
+    const travellers = pax > 1 ? ' × ' + pax + ' travellers' : '';
+    const indicative = '<small>Indicative only — we confirm the final amount before you pay.</small>';
+    if (p && $('fType').value === 'private') {
+      const jeep = Number(p.private_price) || 0;
+      $('fPrice').innerHTML = jeep <= 0 ? 'Private tour: price on request — we will confirm.'
+        : 'Private tour: ' + (extra
+          ? money(jeep) + ' for the whole jeep + ' + money(extra) + ' room' + travellers + ' = <b>' + money(jeep + extra * pax) + '</b>'
+          : '<b>' + money(jeep) + '</b> for the whole jeep') + indicative;
+      $('fPrice').hidden = false;
+      return;
+    }
     if (!p || unit <= 0) { $('fPrice').hidden = true; return; }
     $('fPrice').innerHTML = (extra ? money(unit) + ' + ' + money(extra) + ' room = ' : '') + money(pp) + ' per person' +
-      (pax > 1 ? ' × ' + pax + ' travellers = <b>' + money(pp * pax) + '</b>' : '') +
-      '<small>Indicative only — we confirm the final amount before you pay.</small>';
+      (pax > 1 ? travellers + ' = <b>' + money(pp * pax) + '</b>' : '') + indicative;
     $('fPrice').hidden = false;
   }
   // packages with scheduled departure dates → pick from those; otherwise any date.
@@ -291,6 +307,7 @@ async function showForm() {
   roomCheck();   // sharing is the default, so show its note on first paint
   $('fPackage').addEventListener('change', () => { fillRooms(); roomCheck(); showPrice(); fillDates(); });
   $('fRoom').addEventListener('change', () => { roomCheck(); showPrice(); });
+  $('fType').addEventListener('change', showPrice);
   $('fPax').addEventListener('input', () => { roomCheck(); showPrice(); });
 
   /* A trip link, /b?p=<package id> or /b?p=<id>&d=YYYY-MM-DD, fixes the
@@ -337,6 +354,7 @@ async function showForm() {
       phone: intlPhone($('fCode').value, $('fPhone').value),
       email: email || null,
       package: p ? p.name : '',
+      trip_type: $('fType').value,
       room_type: $('fRoom').value,
       travel_date,
       pax: Number($('fPax').value),
