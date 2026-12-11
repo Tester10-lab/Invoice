@@ -621,6 +621,10 @@ body:not([data-view="invoice"]) .inv-only{display:none !important}
 /* Unassigned: "Seat [n] in [vehicle] Assign" under the row */
 .drv-assign{grid-column:1 / -1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;color:var(--muted)}
 .drv-assign select{max-width:100%}
+/* the Vehicles list (admin) */
+.veh-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 70px 100px auto}
+.veh-row.off{opacity:.6}
+@media (max-width:760px){.veh-row{grid-template-columns:1fr 1fr}}
 .drv-muted{display:block;color:var(--muted);font-size:11px;font-weight:400}
 .drv-seats.over{color:var(--danger);font-weight:700}
 .drv-empty{padding:4px 8px 14px;color:var(--muted);font-size:12.5px}
@@ -788,6 +792,7 @@ body:not([data-view="invoice"]) .inv-only{display:none !important}
     <h2 id="drvTitle">Drivers</h2>
     <input type="date" id="drvDate" aria-label="Departure date">
     <div class="dep-actions">
+      <button type="button" class="mini-btn" id="btnVehicles" hidden>Vehicles</button>
       <button type="button" class="mini-btn" id="btnDrvRefresh">Refresh</button>
     </div>
   </div>
@@ -1090,6 +1095,50 @@ body:not([data-view="invoice"]) .inv-only{display:none !important}
         </div>
       </div>
       <div class="pkg-grid" id="packagesList"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== VEHICLES MODAL (admin; the database refuses anyone else) ===================== -->
+<div class="modal-overlay" id="vehiclesModal" role="dialog" aria-modal="true" aria-labelledby="vehiclesTitle">
+  <div class="modal">
+    <div class="modal-head">
+      <h2 id="vehiclesTitle">Vehicles</h2>
+      <button type="button" class="file-btn" id="btnNewVehicle">+ Add vehicle</button>
+      <button type="button" class="modal-close" id="vehiclesClose" aria-label="Close vehicles">×</button>
+    </div>
+    <div class="modal-body">
+      <form class="pkg-editor" id="vehEditor">
+        <h3 id="vehEditorTitle">New vehicle</h3>
+        <input type="hidden" id="vehEditId">
+        <div class="grid2">
+          <div class="field">
+            <label for="vehLabel">Name</label>
+            <input type="text" id="vehLabel" maxlength="60" placeholder="e.g. Jeep 1" required>
+          </div>
+          <div class="field">
+            <label for="vehPlate">Number plate</label>
+            <input type="text" id="vehPlate" maxlength="30" placeholder="e.g. BA 2 CHA 1234">
+          </div>
+          <div class="field">
+            <label for="vehDriver">Driver name</label>
+            <input type="text" id="vehDriver" maxlength="80">
+          </div>
+          <div class="field">
+            <label for="vehPhone">Driver phone</label>
+            <input type="tel" id="vehPhone" maxlength="30">
+          </div>
+          <div class="field">
+            <label for="vehCapacity">Seats</label>
+            <input type="number" id="vehCapacity" min="1" max="60" step="1" required>
+          </div>
+        </div>
+        <div class="pkg-editor-actions">
+          <button type="submit" class="btn btn-accent">Save vehicle</button>
+          <button type="button" class="mini-btn" id="vehCancel">Cancel</button>
+        </div>
+      </form>
+      <div id="vehiclesList"></div>
     </div>
   </div>
 </div>
@@ -2598,6 +2647,7 @@ function renderDrivers() {
       }).join('');
   }
   if (document.activeElement !== $('drvDate')) $('drvDate').value = drvDate;   // not while it is being typed in
+  $('btnVehicles').hidden = !(isAdmin() && cloudOn() && fleetLoaded && !fleetError);
   setListHtml($('driversList'), html);
 }
 
@@ -2690,6 +2740,58 @@ async function assignAllChosen() {
   drvSuggest = false;
   renderDrivers();
   toast(done === 1 ? '1 booking seated.' : done + ' bookings seated.');
+}
+
+/* ---------- Vehicles (admin): add, edit, take out of use ----------
+   Written straight to the vehicles table, where only is_admin() may write.
+   Never deleted (seats point at it): out of use, it is offered for no new
+   seats and shows only on dates it still carries someone. */
+function openVehicles() { renderVehicles(); $('vehEditor').classList.remove('open'); $('vehiclesModal').classList.add('open'); }
+function closeVehicles() { $('vehiclesModal').classList.remove('open'); }
+function renderVehicles() {
+  $('vehiclesList').innerHTML = !vehicles.length
+    ? '<div class="hist-empty">No vehicles yet — click “+ Add vehicle”.</div>'
+    : [...vehicles].sort((a, b) => b.active - a.active || byLabel(a, b)).map(v =>
+      '<div class="hist-row veh-row' + (v.active ? '' : ' off') + '" data-id="' + esc(v.id) + '">' +
+        '<span class="cust"><b>' + esc(v.label) + '</b><small>' + esc(v.plate || 'No plate') + '</small></span>' +
+        '<span class="cust"><b>' + esc(v.driver_name || 'No driver') + '</b><small>' + esc(v.driver_phone || '') + '</small></span>' +
+        '<span>' + v.capacity + ' seats</span>' +
+        '<span><span class="badge ' + (v.active ? 'st-paid">In use' : 'st-draft">Not in use') + '</span></span>' +
+        '<span class="hist-actions"><button type="button" class="mini-btn" data-act="edit">Edit</button>' +
+          '<button type="button" class="mini-btn' + (v.active ? ' danger" data-act="off">Take out of use' : '" data-act="on">Put back in use') + '</button></span>' +
+      '</div>').join('');
+}
+function openVehEditor(v) {
+  $('vehEditorTitle').textContent = v ? 'Edit ' + v.label : 'New vehicle';
+  $('vehEditId').value = v ? v.id : '';
+  $('vehLabel').value = v ? v.label : '';
+  $('vehPlate').value = v && v.plate || '';
+  $('vehDriver').value = v && v.driver_name || '';
+  $('vehPhone').value = v && v.driver_phone || '';
+  $('vehCapacity').value = v ? v.capacity : 8;
+  $('vehEditor').classList.add('open');
+  $('vehLabel').focus();
+}
+/* the whole row every time: an upsert checks NOT NULL before it finds the
+   existing row, so a partial one would fail */
+async function putVehicle(row, done) {
+  const { error } = await CLOUD.client.from('vehicles').upsert(row);
+  if (error) { toast('Could not save the vehicle: ' + error.message); return false; }
+  const i = vehicles.findIndex(x => x.id === row.id);
+  if (i >= 0) vehicles[i] = { ...vehicles[i], ...row }; else vehicles.push(row);
+  renderVehicles(); renderDrivers();
+  toast(done);
+  return true;
+}
+const vehicleRow = v => ({ id: v.id, label: v.label, driver_name: v.driver_name, driver_phone: v.driver_phone,
+  plate: v.plate, capacity: v.capacity, active: v.active });
+async function saveVehicle() {
+  const old = vehicles.find(x => x.id === $('vehEditId').value);
+  const val = id => $(id).value.trim() || null;
+  const row = { id: old ? old.id : crypto.randomUUID(), label: val('vehLabel'), plate: val('vehPlate'),
+    driver_name: val('vehDriver'), driver_phone: val('vehPhone'), capacity: Number($('vehCapacity').value), active: old ? old.active : true };
+  if (!row.label) { toast('Give the vehicle a name.'); $('vehLabel').focus(); return; }
+  if (await putVehicle(row, row.label + (old ? ' saved.' : ' added.'))) $('vehEditor').classList.remove('open');
 }
 
 /* ============================================================
@@ -3449,6 +3551,19 @@ function bindEvents() {
   /* driver page: money and notes save when their field is left, like Departures */
   $('drvDate').addEventListener('change', () => { drvDate = $('drvDate').value; drvSuggest = false; renderDrivers(); });
   $('btnDrvRefresh').addEventListener('click', loadBookings);
+  $('btnVehicles').addEventListener('click', openVehicles);
+  $('vehiclesClose').addEventListener('click', closeVehicles);
+  $('vehiclesModal').addEventListener('click', e => { if (e.target === $('vehiclesModal')) closeVehicles(); });
+  $('btnNewVehicle').addEventListener('click', () => openVehEditor(null));
+  $('vehCancel').addEventListener('click', () => $('vehEditor').classList.remove('open'));
+  $('vehEditor').addEventListener('submit', e => { e.preventDefault(); saveVehicle(); });
+  $('vehiclesList').addEventListener('click', e => {
+    const btn = e.target.closest('[data-act]'), v = btn && vehicles.find(x => x.id === btn.closest('.veh-row').dataset.id);
+    if (!v) return;
+    if (btn.dataset.act === 'edit') openVehEditor(v);
+    else putVehicle({ ...vehicleRow(v), active: btn.dataset.act === 'on' },
+      v.label + (btn.dataset.act === 'on' ? ' is back in use.' : ' is out of use: it is offered for no new seats.'));
+  });
   $('driversList').addEventListener('focusout', e => {
     const f = !renderingBookings && e.target.dataset.f, row = f && e.target.closest('.drv-row');
     if (!row) return;
@@ -3563,6 +3678,7 @@ function bindEvents() {
     if (e.key !== 'Escape') return;
     if ($('historyModal').classList.contains('open')) closeHistory();
     if ($('packagesModal').classList.contains('open')) closePackages();
+    if ($('vehiclesModal').classList.contains('open')) closeVehicles();
     if ($('settingsModal').classList.contains('open')) closeSettings();
     if ($('loginModal').classList.contains('open')) closeLogin();
     closeTbMenu();
